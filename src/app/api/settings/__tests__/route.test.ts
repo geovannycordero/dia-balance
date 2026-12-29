@@ -124,6 +124,23 @@ describe('/api/settings', () => {
       });
     });
 
+    it('should accept a null name, which the settings page sends when it is empty', async () => {
+      mockPrisma.user.update.mockResolvedValue({ id: mockUserId, name: null, preferences: null });
+
+      const response = await PATCH(
+        new Request('http://localhost/api/settings', {
+          method: 'PATCH',
+          body: JSON.stringify({ name: null, preferences: DEFAULT_PREFERENCES }),
+        }),
+      );
+
+      expect(response.status).toBe(200);
+      expect(mockPrisma.user.update.mock.calls[0][0].data).toEqual({
+        name: null,
+        preferences: DEFAULT_PREFERENCES,
+      });
+    });
+
     it('should set name to null when empty string provided', async () => {
       const mockUser = {
         id: mockUserId,
@@ -178,7 +195,6 @@ describe('/api/settings', () => {
         enabledActionTypes: [ActionType.BLOOD_GLUCOSE, ActionType.INSULIN],
         enabledAnalytics: {
           glucoseOverview: true,
-          bloodGlucoseTrend: true,
           agpChart: true,
           glucosePatterns: true,
           dailyGlucoseSummary: true,
@@ -372,7 +388,6 @@ describe('/api/settings', () => {
         enabledActionTypes: [ActionType.BLOOD_GLUCOSE],
         enabledAnalytics: {
           glucoseOverview: true,
-          bloodGlucoseTrend: true,
           agpChart: true,
           glucosePatterns: true,
           dailyGlucoseSummary: true,
@@ -412,7 +427,6 @@ describe('/api/settings', () => {
         enabledActionTypes: [ActionType.BLOOD_GLUCOSE, ActionType.INSULIN],
         enabledAnalytics: {
           glucoseOverview: true,
-          bloodGlucoseTrend: true,
           agpChart: true,
           glucosePatterns: true,
           dailyGlucoseSummary: false,

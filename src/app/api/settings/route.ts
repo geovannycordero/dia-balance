@@ -10,7 +10,7 @@ import {
 } from '@/lib/user-preferences';
 
 const updateSettingsSchema = z.object({
-  name: z.string().max(100).optional(),
+  name: z.string().max(100).nullish(),
   preferences: UserPreferencesSchema.optional(),
 });
 
