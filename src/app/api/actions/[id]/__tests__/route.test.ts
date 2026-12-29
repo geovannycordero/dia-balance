@@ -169,7 +169,6 @@ describe('/api/actions/[id]', () => {
       expect(mockPrisma.action.update).toHaveBeenCalledWith({
         where: { id: mockActionId },
         data: expect.objectContaining({
-          timestamp: existingAction.timestamp,
           notes: 'Updated notes',
           bloodGlucose: 130,
         }),
@@ -255,11 +254,8 @@ describe('/api/actions/[id]', () => {
       expect(data.timestamp).toBe(updatedAction.timestamp.toISOString());
       expect(mockPrisma.action.update).toHaveBeenCalledWith({
         where: { id: mockActionId },
-        data: expect.objectContaining({
-          notes: 'Updated notes',
-          insulinType: 'rapid-acting',
-          insulinUnits: 10,
-        }),
+        // Only what was sent, so Prisma leaves every other column alone
+        data: { notes: 'Updated notes' },
       });
     });
 
@@ -730,6 +726,25 @@ describe('/api/actions/[id]', () => {
         where: { id: mockActionId },
         data: expect.objectContaining({ glucoseContext: null, notes: null }),
       });
+    });
+
+    it('should not change the type or owner of an action', async () => {
+      mockPrisma.action.findFirst.mockResolvedValue({ id: mockActionId, timestamp: new Date() });
+      mockPrisma.action.update.mockResolvedValue({ id: mockActionId });
+
+      const response = await PATCH(
+        new Request('http://localhost/api/actions/123', {
+          method: 'PATCH',
+          body: JSON.stringify({ type: ActionType.WEIGHT, userId: 'someone-else', id: 'other' }),
+        }),
+        { params: Promise.resolve({ id: mockActionId }) },
+      );
+
+      expect(response.status).toBe(200);
+      const { data } = mockPrisma.action.update.mock.calls[0][0];
+      expect(data).not.toHaveProperty('type');
+      expect(data).not.toHaveProperty('userId');
+      expect(data).not.toHaveProperty('id');
     });
 
     it('should reject update of action belonging to different user', async () => {
