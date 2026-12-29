@@ -1610,10 +1610,9 @@ function GlucosePatternsChart({ readings }: GlucosePatternsProps) {
               stroke="none"
               label={{
                 value: s.label,
-                position: 'insideBottom',
+                position: 'insideTop',
                 fontSize: 9,
                 fill: '#94a3b8',
-                dy: 18,
               }}
             />
           ))}
