@@ -23,3 +23,16 @@ export const ACTION_TYPE_VALUES = [
   ActionType.HYDRATION,
   ActionType.BLOOD_PRESSURE,
 ] as const;
+
+export const ACTION_TYPE_LABELS: Record<ActionType, string> = {
+  [ActionType.BLOOD_GLUCOSE]: 'Blood glucose',
+  [ActionType.INSULIN]: 'Insulin',
+  [ActionType.MEDICATION]: 'Medication',
+  [ActionType.FOOD]: 'Food',
+  [ActionType.EXERCISE]: 'Exercise',
+  [ActionType.SLEEP]: 'Sleep',
+  [ActionType.SYMPTOMS]: 'Symptoms',
+  [ActionType.WEIGHT]: 'Weight',
+  [ActionType.HYDRATION]: 'Hydration',
+  [ActionType.BLOOD_PRESSURE]: 'Blood pressure',
+};

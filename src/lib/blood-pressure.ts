@@ -1,7 +1,15 @@
+export const BLOOD_PRESSURE_LABELS = {
+  normal: 'Normal',
+  elevated: 'Elevated',
+  'hypertension-stage-1': 'Hypertension Stage 1',
+  'hypertension-stage-2': 'Hypertension Stage 2',
+  crisis: 'Hypertensive Crisis',
+};
+
 export function getBloodPressureCategory(
   systolic: number,
   diastolic: number,
-): 'normal' | 'elevated' | 'hypertension-stage-1' | 'hypertension-stage-2' | 'crisis' {
+): keyof typeof BLOOD_PRESSURE_LABELS {
   if (systolic > 180 || diastolic > 120) {
     return 'crisis';
   }

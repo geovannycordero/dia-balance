@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { UserPreferences } from '@/lib/user-preferences';
 import type { Action } from '@prisma/client';
 
-import { ActionType } from '@/app/constants/action-types';
+import { ACTION_TYPE_LABELS, ActionType } from '@/app/constants/action-types';
 import { FoodPhotoInput } from '@/components/FoodPhotoInput';
 import { Navigation } from '@/components/Navigation';
 import { PhotoLightbox } from '@/components/PhotoLightbox';
@@ -15,13 +15,8 @@ import {
   type ActionType as ActionTypeSchemaType,
   type CreateActionInput,
 } from '@/lib/action-schemas';
-import { getBloodPressureCategory } from '@/lib/blood-pressure';
-import {
-  formatDateTime,
-  getCurrentLocalDateTime,
-  localToUTC,
-  utcToLocal,
-} from '@/lib/date-utils';
+import { BLOOD_PRESSURE_LABELS, getBloodPressureCategory } from '@/lib/blood-pressure';
+import { formatDateTime, getCurrentLocalDateTime, localToUTC, utcToLocal } from '@/lib/date-utils';
 import { compressImage } from '@/lib/image-compression';
 import { useOnlineStatus } from '@/lib/use-online-status';
 
@@ -33,32 +28,130 @@ type DashboardClientProps = {
   userPreferences: UserPreferences;
 };
 
+type FieldName =
+  | 'bloodGlucose'
+  | 'glucoseContext'
+  | 'insulinType'
+  | 'insulinUnits'
+  | 'medicationName'
+  | 'medicationDose'
+  | 'foodDescription'
+  | 'foodCarbs'
+  | 'exerciseType'
+  | 'exerciseDuration'
+  | 'exerciseIntensity'
+  | 'sleepHours'
+  | 'sleepQuality'
+  | 'symptomDesc'
+  | 'symptomSeverity'
+  | 'weightValue'
+  | 'weightUnit'
+  | 'hydrationAmount'
+  | 'bloodPressureSystolic'
+  | 'bloodPressureDiastolic';
+
 type FormState = {
   type: ActionTypeSchemaType;
   timestamp: string;
   notes: string;
-  // Common numeric / text fields reused per type
-  bloodGlucose?: string;
-  glucoseContext?: string;
-  insulinType?: string;
-  insulinUnits?: string;
-  medicationName?: string;
-  medicationDose?: string;
-  foodDescription?: string;
-  foodCarbs?: string;
-  exerciseType?: string;
-  exerciseDuration?: string;
-  exerciseIntensity?: string;
-  sleepHours?: string;
-  sleepQuality?: string;
-  symptomDesc?: string;
-  symptomSeverity?: string;
-  weightValue?: string;
-  weightUnit?: string;
-  hydrationAmount?: string;
-  bloodPressureSystolic?: string;
-  bloodPressureDiastolic?: string;
+} & Partial<Record<FieldName, string>>;
+
+type FieldConfig = {
+  name: FieldName;
+  label: string;
+  /** Spans two of three columns. */
+  wide?: boolean;
+  /** [value, label] pairs. Shows a dropdown instead of an input. */
+  options?: [string, string][];
+  type?: 'number' | 'text';
+  min?: number;
+  max?: number;
+  placeholder?: string;
 };
+
+const CARB_OPTIONS = Array.from({ length: 20 }, (_, i) => String((i + 1) * 0.5)); // 0.5..10
+
+const FIELDS: Record<ActionType, FieldConfig[]> = {
+  [ActionType.BLOOD_GLUCOSE]: [
+    { name: 'bloodGlucose', label: 'Reading (mg/dL)', type: 'number' },
+    {
+      name: 'glucoseContext',
+      label: 'Context',
+      options: [
+        ['', 'Select'],
+        ['fasting', 'Fasting'],
+        ['pre-meal', 'Pre-meal'],
+        ['post-meal', 'Post-meal'],
+        ['bedtime', 'Bedtime'],
+      ],
+    },
+  ],
+  [ActionType.INSULIN]: [
+    {
+      name: 'insulinType',
+      label: 'Insulin type',
+      options: [
+        ['Rapid', 'Rapid / simple'],
+        ['NPH', 'NPH'],
+        ['Glargine', 'Glargine'],
+        ['Other', 'Other'],
+      ],
+    },
+    { name: 'insulinUnits', label: 'Units', type: 'number' },
+  ],
+  [ActionType.MEDICATION]: [
+    { name: 'medicationName', label: 'Medication' },
+    { name: 'medicationDose', label: 'Dose' },
+  ],
+  [ActionType.FOOD]: [
+    { name: 'foodDescription', label: 'Description' },
+    {
+      name: 'foodCarbs',
+      label: 'Approx. Carbs',
+      options: [['', 'Select'], ...CARB_OPTIONS.map((v): [string, string] => [v, v])],
+    },
+  ],
+  [ActionType.EXERCISE]: [
+    { name: 'exerciseType', label: 'Type', wide: true, placeholder: 'e.g. cardio, strength' },
+    { name: 'exerciseDuration', label: 'Minutes', type: 'number' },
+    { name: 'exerciseIntensity', label: 'Intensity (1-5)', type: 'number', min: 1, max: 5 },
+  ],
+  [ActionType.SLEEP]: [
+    { name: 'sleepHours', label: 'Hours slept', type: 'number' },
+    { name: 'sleepQuality', label: 'Quality (1-5)', type: 'number', min: 1, max: 5 },
+  ],
+  [ActionType.SYMPTOMS]: [
+    { name: 'symptomDesc', label: 'Description', wide: true },
+    { name: 'symptomSeverity', label: 'Severity (1-10)', type: 'number', min: 1, max: 10 },
+  ],
+  [ActionType.WEIGHT]: [
+    { name: 'weightValue', label: 'Weight', type: 'number', wide: true },
+    {
+      name: 'weightUnit',
+      label: 'Unit',
+      options: [
+        ['kg', 'kg'],
+        ['lb', 'lb'],
+      ],
+    },
+  ],
+  [ActionType.HYDRATION]: [
+    { name: 'hydrationAmount', label: 'Amount (preferred units)', type: 'number' },
+  ],
+  [ActionType.BLOOD_PRESSURE]: [
+    { name: 'bloodPressureSystolic', label: 'Systolic (mm Hg)', type: 'number', min: 50, max: 300 },
+    {
+      name: 'bloodPressureDiastolic',
+      label: 'Diastolic (mm Hg)',
+      type: 'number',
+      min: 30,
+      max: 200,
+    },
+  ],
+};
+
+const inputClass =
+  'mt-1 w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 outline-none ring-sky-500/60 focus:border-sky-500 focus:ring-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100';
 
 const defaultFormState = (enabledActionTypes: ActionType[]): FormState => ({
   type: (enabledActionTypes[0] ?? ActionType.BLOOD_GLUCOSE) as ActionTypeSchemaType,
@@ -83,7 +176,6 @@ export function DashboardClient({
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(defaultFormState(userPreferences.enabledActionTypes));
   const [editingActionId, setEditingActionId] = useState<string | null>(null);
-  const [deletingActionId, setDeletingActionId] = useState<string | null>(null);
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
   const [foodImageFile, setFoodImageFile] = useState<File | null>(null);
   const [foodImagePreviewUrl, setFoodImagePreviewUrl] = useState<string | null>(null);
@@ -193,61 +285,14 @@ export function DashboardClient({
       .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
   }, [actions]);
 
-  const populateFormFromAction = (action: ActionWithImage) => {
-    // Convert UTC timestamp from database to local datetime-local format
-    const localTimestamp = utcToLocal(action.timestamp);
-
-    const formState: FormState = {
-      type: action.type as ActionTypeSchemaType,
-      timestamp: localTimestamp,
-      notes: action.notes ?? '',
-    };
-
-    switch (action.type) {
-      case ActionType.BLOOD_GLUCOSE:
-        formState.bloodGlucose = action.bloodGlucose?.toString() ?? '';
-        formState.glucoseContext = action.glucoseContext ?? '';
-        break;
-      case ActionType.INSULIN:
-        formState.insulinType = action.insulinType ?? '';
-        formState.insulinUnits = action.insulinUnits?.toString() ?? '';
-        break;
-      case ActionType.MEDICATION:
-        formState.medicationName = action.medicationName ?? '';
-        formState.medicationDose = action.medicationDose ?? '';
-        break;
-      case ActionType.FOOD:
-        formState.foodDescription = action.foodDescription ?? '';
-        formState.foodCarbs = action.foodCarbs != null ? String(action.foodCarbs) : '';
-        break;
-      case ActionType.EXERCISE:
-        formState.exerciseType = action.exerciseType ?? '';
-        formState.exerciseDuration = action.exerciseDuration?.toString() ?? '';
-        formState.exerciseIntensity = action.exerciseIntensity ?? '';
-        break;
-      case ActionType.SLEEP:
-        formState.sleepHours = action.sleepHours?.toString() ?? '';
-        formState.sleepQuality = action.sleepQuality?.toString() ?? '';
-        break;
-      case ActionType.SYMPTOMS:
-        formState.symptomDesc = action.symptomDesc ?? '';
-        formState.symptomSeverity = action.symptomSeverity?.toString() ?? '';
-        break;
-      case ActionType.WEIGHT:
-        formState.weightValue = action.weightValue?.toString() ?? '';
-        formState.weightUnit = action.weightUnit ?? '';
-        break;
-      case ActionType.HYDRATION:
-        formState.hydrationAmount = action.hydrationAmount?.toString() ?? '';
-        break;
-      case ActionType.BLOOD_PRESSURE:
-        formState.bloodPressureSystolic = action.bloodPressureSystolic?.toString() ?? '';
-        formState.bloodPressureDiastolic = action.bloodPressureDiastolic?.toString() ?? '';
-        break;
-    }
-
-    return formState;
-  };
+  const populateFormFromAction = (action: ActionWithImage): FormState => ({
+    type: action.type as ActionTypeSchemaType,
+    timestamp: utcToLocal(action.timestamp),
+    notes: action.notes ?? '',
+    ...Object.fromEntries(
+      FIELDS[action.type as ActionType].map(({ name }) => [name, action[name]?.toString() ?? '']),
+    ),
+  });
 
   // Revoking a URL that isn't an object URL we created (e.g. a signed https:// preview) is a
   // documented no-op, so this is safe to call unconditionally before replacing/clearing the preview.
@@ -459,48 +504,30 @@ export function DashboardClient({
         }
       }
 
-      if (editingActionId) {
-        // Update existing action
-        const res = await fetch(`/api/actions/${editingActionId}`, {
-          method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/json',
-          },
+      const res = await fetch(
+        editingActionId ? `/api/actions/${editingActionId}` : '/api/actions',
+        {
+          method: editingActionId ? 'PATCH' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
-        });
+        },
+      );
 
-        if (!res.ok) {
-          const errorBody = await res.json().catch(() => ({}));
-          throw new Error(errorBody.error || 'Failed to update action');
-        }
-
-        const updated = (await res.json()) as ActionWithImage;
-        setActions((prev) => prev.map((a) => (a.id === editingActionId ? updated : a)));
-        setIsLogging(false);
-        setEditingActionId(null);
-        resetFoodImageState();
-        addToast('Action updated successfully', 'success');
-      } else {
-        // Create new action
-        const res = await fetch('/api/actions', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(body),
-        });
-
-        if (!res.ok) {
-          const errorBody = await res.json().catch(() => ({}));
-          throw new Error(errorBody.error || 'Failed to create action');
-        }
-
-        const created = (await res.json()) as ActionWithImage;
-        setActions((prev) => [created, ...prev]);
-        setIsLogging(false);
-        resetFoodImageState();
-        addToast('Action saved successfully', 'success');
+      if (!res.ok) {
+        const errorBody = await res.json().catch(() => ({}));
+        throw new Error(
+          errorBody.error || `Failed to ${editingActionId ? 'update' : 'create'} action`,
+        );
       }
+
+      const saved = (await res.json()) as ActionWithImage;
+      setActions((prev) =>
+        editingActionId
+          ? prev.map((a) => (a.id === editingActionId ? saved : a))
+          : [saved, ...prev],
+      );
+      handleCloseLogger();
+      addToast(`Action ${editingActionId ? 'updated' : 'saved'} successfully`, 'success');
     } catch (err) {
       console.error(err);
       const errorMessage = err instanceof Error ? err.message : 'Failed to save action';
@@ -510,16 +537,12 @@ export function DashboardClient({
       setIsSubmitting(false);
     }
   };
-  const handleDeleteClick = (id: string) => {
-    setDeletingActionId(id);
-  };
-
-  const handleDeleteCancel = () => {
-    setDeletingActionId(null);
-  };
 
   const handleDelete = async (id: string) => {
-    setDeletingActionId(null);
+    if (!window.confirm('Are you sure you want to delete this action? This cannot be undone.')) {
+      return;
+    }
+
     const previous = actions;
     setActions((prev) => prev.filter((a) => a.id !== id));
 
@@ -537,6 +560,8 @@ export function DashboardClient({
       addToast('Failed to delete action', 'error');
     }
   };
+
+  const fields = FIELDS[form.type];
 
   return (
     <>
@@ -638,7 +663,7 @@ export function DashboardClient({
                           <button
                             type="button"
                             className="text-xs text-rose-600 hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-300"
-                            onClick={() => handleDeleteClick(action.id)}
+                            onClick={() => handleDelete(action.id)}
                           >
                             Delete
                           </button>
@@ -678,12 +703,9 @@ export function DashboardClient({
 
                 <form onSubmit={handleSubmit} className="space-y-3 text-sm">
                   <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                        Type
-                      </label>
+                    <Field label="Type">
                       <select
-                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 outline-none ring-sky-500/60 focus:border-sky-500 focus:ring-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        className={inputClass}
                         value={form.type}
                         onChange={(e) =>
                           updateField('type', e.target.value as ActionTypeSchemaType)
@@ -693,41 +715,70 @@ export function DashboardClient({
                           .filter((option) => userPreferences.enabledActionTypes.includes(option))
                           .map((option) => (
                             <option key={option} value={option}>
-                              {formatActionTypeLabel(option)}
+                              {ACTION_TYPE_LABELS[option]}
                             </option>
                           ))}
                       </select>
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                        Time
-                      </label>
+                    </Field>
+                    <Field label="Time">
                       <input
                         type="datetime-local"
-                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 outline-none ring-sky-500/60 focus:border-sky-500 focus:ring-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        className={inputClass}
                         value={form.timestamp}
                         onChange={(e) => updateField('timestamp', e.target.value)}
                       />
-                    </div>
+                    </Field>
                   </div>
 
-                  {renderTypeSpecificFields(form, updateField, {
-                    previewUrl: foodImagePreviewUrl,
-                    onChange: handleFoodImageChange,
-                    onRemove: handleRemoveFoodImage,
-                  })}
+                  <div
+                    className={`grid gap-3 ${fields.some((f) => f.wide) ? 'grid-cols-3' : fields.length > 1 ? 'grid-cols-2' : ''}`}
+                  >
+                    {fields.map(({ name, label, wide, options, type = 'text', ...inputProps }) => {
+                      const controlProps = {
+                        className: inputClass,
+                        value: form[name] ?? options?.[0][0] ?? '',
+                        onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+                          updateField(name, e.target.value),
+                      };
+                      return (
+                        <Field key={name} label={label} wide={wide}>
+                          {options ? (
+                            <select {...controlProps}>
+                              {options.map(([value, text]) => (
+                                <option key={value} value={value}>
+                                  {text}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input type={type} {...inputProps} {...controlProps} />
+                          )}
+                        </Field>
+                      );
+                    })}
+                  </div>
 
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                      Notes (optional)
-                    </label>
+                  {form.type === ActionType.FOOD && (
+                    <div>
+                      <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                        Photo (optional)
+                      </p>
+                      <FoodPhotoInput
+                        previewUrl={foodImagePreviewUrl}
+                        onChange={handleFoodImageChange}
+                        onRemove={handleRemoveFoodImage}
+                      />
+                    </div>
+                  )}
+
+                  <Field label="Notes (optional)">
                     <textarea
-                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 outline-none ring-sky-500/60 focus:border-sky-500 focus:ring-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      className={inputClass}
                       rows={2}
                       value={form.notes}
                       onChange={(e) => updateField('notes', e.target.value)}
                     />
-                  </div>
+                  </Field>
 
                   {error && <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p>}
 
@@ -748,68 +799,11 @@ export function DashboardClient({
               </div>
             </div>
           )}
-
-          {/* Delete confirmation modal */}
-          {deletingActionId && (
-            <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/50 px-4 py-6">
-              <div className="relative w-full max-w-md rounded-3xl bg-white p-5 shadow-2xl ring-1 ring-slate-200 dark:bg-slate-950 dark:ring-slate-800">
-                <div className="mb-3 flex items-center justify-between">
-                  <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    Confirm deletion
-                  </h2>
-                </div>
-                <p className="mb-4 text-sm text-slate-600 dark:text-slate-400">
-                  Are you sure you want to delete this action? This cannot be undone.
-                </p>
-                <div className="flex gap-3">
-                  <button
-                    type="button"
-                    onClick={handleDeleteCancel}
-                    className="flex-1 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(deletingActionId)}
-                    className="flex-1 rounded-xl bg-rose-500 px-4 py-2 text-xs font-medium text-white shadow-md shadow-rose-500/30 transition hover:bg-rose-600 dark:hover:bg-rose-400"
-                  >
-                    Delete
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
         </div>
       </main>
       <PhotoLightbox src={previewImageUrl} onClose={() => setPreviewImageUrl(null)} />
     </>
   );
-}
-
-function formatActionTypeLabel(type: ActionTypeSchemaType) {
-  switch (type) {
-    case ActionType.BLOOD_GLUCOSE:
-      return 'Blood glucose';
-    case ActionType.INSULIN:
-      return 'Insulin';
-    case ActionType.MEDICATION:
-      return 'Medication';
-    case ActionType.FOOD:
-      return 'Food';
-    case ActionType.EXERCISE:
-      return 'Exercise';
-    case ActionType.SLEEP:
-      return 'Sleep';
-    case ActionType.SYMPTOMS:
-      return 'Symptoms';
-    case ActionType.WEIGHT:
-      return 'Weight';
-    case ActionType.HYDRATION:
-      return 'Hydration';
-    case ActionType.BLOOD_PRESSURE:
-      return 'Blood Pressure';
-  }
 }
 
 function formatActionTitle(action: Action) {
@@ -869,21 +863,9 @@ function formatActionDetails(action: Action) {
       return action.hydrationAmount ? `${action.hydrationAmount} (preferred units)` : '';
     case ActionType.BLOOD_PRESSURE:
       if (action.bloodPressureSystolic && action.bloodPressureDiastolic) {
-        const category = getBloodPressureCategory(
-          action.bloodPressureSystolic,
-          action.bloodPressureDiastolic,
-        );
-        const categoryLabel =
-          category === 'normal'
-            ? 'Normal'
-            : category === 'elevated'
-              ? 'Elevated'
-              : category === 'hypertension-stage-1'
-                ? 'Hypertension Stage 1'
-                : category === 'hypertension-stage-2'
-                  ? 'Hypertension Stage 2'
-                  : 'Hypertensive Crisis';
-        return categoryLabel;
+        return BLOOD_PRESSURE_LABELS[
+          getBloodPressureCategory(action.bloodPressureSystolic, action.bloodPressureDiastolic)
+        ];
       }
       return '';
     default:
@@ -891,325 +873,13 @@ function formatActionDetails(action: Action) {
   }
 }
 
-function renderTypeSpecificFields(
-  form: FormState,
-  updateField: (field: keyof FormState, value: string) => void,
-  foodImage: {
-    previewUrl: string | null;
-    onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
-    onRemove: () => void;
-  },
-) {
-  switch (form.type) {
-    case ActionType.BLOOD_GLUCOSE:
-      return (
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Reading (mg/dL)
-            </label>
-            <input
-              type="number"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 outline-none ring-sky-500/60 focus:border-sky-500 focus:ring-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-              value={form.bloodGlucose ?? ''}
-              onChange={(e) => updateField('bloodGlucose', e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Context
-            </label>
-            <select
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 outline-none ring-sky-500/60 focus:border-sky-500 focus:ring-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-              value={form.glucoseContext ?? ''}
-              onChange={(e) => updateField('glucoseContext', e.target.value)}
-            >
-              <option value="">Select</option>
-              <option value="fasting">Fasting</option>
-              <option value="pre-meal">Pre-meal</option>
-              <option value="post-meal">Post-meal</option>
-              <option value="bedtime">Bedtime</option>
-            </select>
-          </div>
-        </div>
-      );
-    case ActionType.INSULIN:
-      return (
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Insulin type
-            </label>
-            <select
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 outline-none ring-sky-500/60 focus:border-sky-500 focus:ring-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-              value={form.insulinType ?? 'Rapid'}
-              onChange={(e) => updateField('insulinType', e.target.value)}
-            >
-              <option value="Rapid">Rapid / simple</option>
-              <option value="NPH">NPH</option>
-              <option value="Glargine">Glargine</option>
-              <option value="Other">Other</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Units
-            </label>
-            <input
-              type="number"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 outline-none ring-sky-500/60 focus:border-sky-500 focus:ring-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-              value={form.insulinUnits ?? ''}
-              onChange={(e) => updateField('insulinUnits', e.target.value)}
-            />
-          </div>
-        </div>
-      );
-    case ActionType.MEDICATION:
-      return (
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Medication
-            </label>
-            <input
-              type="text"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 outline-none ring-sky-500/60 focus:border-sky-500 focus:ring-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-              value={form.medicationName ?? ''}
-              onChange={(e) => updateField('medicationName', e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Dose
-            </label>
-            <input
-              type="text"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 outline-none ring-sky-500/60 focus:border-sky-500 focus:ring-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-              value={form.medicationDose ?? ''}
-              onChange={(e) => updateField('medicationDose', e.target.value)}
-            />
-          </div>
-        </div>
-      );
-    case ActionType.FOOD: {
-      const carbOptions = Array.from({ length: 20 }, (_, i) => (i + 1) * 0.5); // 0.5..10
-      return (
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Description
-            </label>
-            <input
-              type="text"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 outline-none ring-sky-500/60 focus:border-sky-500 focus:ring-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-              value={form.foodDescription ?? ''}
-              onChange={(e) => updateField('foodDescription', e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Approx. Carbs
-            </label>
-            <select
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 outline-none ring-sky-500/60 focus:border-sky-500 focus:ring-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-              value={form.foodCarbs ?? ''}
-              onChange={(e) => updateField('foodCarbs', e.target.value)}
-            >
-              <option value="">Select</option>
-              {carbOptions.map((v) => (
-                <option key={v} value={v}>
-                  {v}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="col-span-2">
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Photo (optional)
-            </label>
-            <FoodPhotoInput
-              previewUrl={foodImage.previewUrl}
-              onChange={foodImage.onChange}
-              onRemove={foodImage.onRemove}
-            />
-          </div>
-        </div>
-      );
-    }
-    case ActionType.EXERCISE:
-      return (
-        <div className="grid grid-cols-3 gap-3">
-          <div className="col-span-2">
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Type
-            </label>
-            <input
-              type="text"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 outline-none ring-sky-500/60 focus:border-sky-500 focus:ring-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-              value={form.exerciseType ?? ''}
-              onChange={(e) => updateField('exerciseType', e.target.value)}
-              placeholder="e.g. cardio, strength"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Minutes
-            </label>
-            <input
-              type="number"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 outline-none ring-sky-500/60 focus:border-sky-500 focus:ring-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-              value={form.exerciseDuration ?? ''}
-              onChange={(e) => updateField('exerciseDuration', e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Intensity (1-5)
-            </label>
-            <input
-              type="number"
-              min={1}
-              max={5}
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 outline-none ring-sky-500/60 focus:border-sky-500 focus:ring-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-              value={form.exerciseIntensity ?? ''}
-              onChange={(e) => updateField('exerciseIntensity', e.target.value)}
-            />
-          </div>
-        </div>
-      );
-    case ActionType.SLEEP:
-      return (
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Hours slept
-            </label>
-            <input
-              type="number"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 outline-none ring-sky-500/60 focus:border-sky-500 focus:ring-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-              value={form.sleepHours ?? ''}
-              onChange={(e) => updateField('sleepHours', e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Quality (1-5)
-            </label>
-            <input
-              type="number"
-              min={1}
-              max={5}
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 outline-none ring-sky-500/60 focus:border-sky-500 focus:ring-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-              value={form.sleepQuality ?? ''}
-              onChange={(e) => updateField('sleepQuality', e.target.value)}
-            />
-          </div>
-        </div>
-      );
-    case ActionType.SYMPTOMS:
-      return (
-        <div className="grid grid-cols-3 gap-3">
-          <div className="col-span-2">
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Description
-            </label>
-            <input
-              type="text"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 outline-none ring-sky-500/60 focus:border-sky-500 focus:ring-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-              value={form.symptomDesc ?? ''}
-              onChange={(e) => updateField('symptomDesc', e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Severity (1-10)
-            </label>
-            <input
-              type="number"
-              min={1}
-              max={10}
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 outline-none ring-sky-500/60 focus:border-sky-500 focus:ring-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-              value={form.symptomSeverity ?? ''}
-              onChange={(e) => updateField('symptomSeverity', e.target.value)}
-            />
-          </div>
-        </div>
-      );
-    case ActionType.WEIGHT:
-      return (
-        <div className="grid grid-cols-3 gap-3">
-          <div className="col-span-2">
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Weight
-            </label>
-            <input
-              type="number"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 outline-none ring-sky-500/60 focus:border-sky-500 focus:ring-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-              value={form.weightValue ?? ''}
-              onChange={(e) => updateField('weightValue', e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Unit
-            </label>
-            <select
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 outline-none ring-sky-500/60 focus:border-sky-500 focus:ring-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-              value={form.weightUnit ?? 'kg'}
-              onChange={(e) => updateField('weightUnit', e.target.value)}
-            >
-              <option value="kg">kg</option>
-              <option value="lb">lb</option>
-            </select>
-          </div>
-        </div>
-      );
-    case ActionType.HYDRATION:
-      return (
-        <div>
-          <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-            Amount (preferred units)
-          </label>
-          <input
-            type="number"
-            className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 outline-none ring-sky-500/60 focus:border-sky-500 focus:ring-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-            value={form.hydrationAmount ?? ''}
-            onChange={(e) => updateField('hydrationAmount', e.target.value)}
-          />
-        </div>
-      );
-    case ActionType.BLOOD_PRESSURE:
-      return (
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Systolic (mm Hg)
-            </label>
-            <input
-              type="number"
-              min={50}
-              max={300}
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 outline-none ring-sky-500/60 focus:border-sky-500 focus:ring-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-              value={form.bloodPressureSystolic ?? ''}
-              onChange={(e) => updateField('bloodPressureSystolic', e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Diastolic (mm Hg)
-            </label>
-            <input
-              type="number"
-              min={30}
-              max={200}
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 outline-none ring-sky-500/60 focus:border-sky-500 focus:ring-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-              value={form.bloodPressureDiastolic ?? ''}
-              onChange={(e) => updateField('bloodPressureDiastolic', e.target.value)}
-            />
-          </div>
-        </div>
-      );
-    default:
-      return null;
-  }
+type FieldProps = { label: string; wide?: boolean; children: React.ReactNode };
+
+function Field({ label, wide, children }: FieldProps) {
+  return (
+    <label className={wide ? 'col-span-2' : 'block'}>
+      <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">{label}</span>
+      {children}
+    </label>
+  );
 }
