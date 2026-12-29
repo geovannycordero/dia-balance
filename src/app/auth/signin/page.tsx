@@ -15,19 +15,7 @@ export default function SignInPage() {
   const [codeAttempts, setCodeAttempts] = useState(0);
   const [isCodeExpired, setIsCodeExpired] = useState(false);
 
-  const handleEmailSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const normalizedEmail = email.trim().toLowerCase();
-
-    if (!normalizedEmail) {
-      setError('Email is required');
-      return;
-    }
-    if (!normalizedEmail.includes('@') || !normalizedEmail.includes('.')) {
-      setError('Please enter a valid email address');
-      return;
-    }
-
+  const requestCode = async (successMessage: string) => {
     setIsLoading(true);
     setError('');
     setSuccess('');
@@ -35,30 +23,27 @@ export default function SignInPage() {
     setIsCodeExpired(false);
 
     try {
-      const result = await signIn('email', {
-        email: normalizedEmail,
-        redirect: false,
+      const res = await fetch('/api/sign-in-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
       });
+      if (!res.ok) throw new Error(`Request failed: ${res.status}`);
 
-      if (result?.error) {
-        console.error('Error requesting code', result.error);
-        setError('Unable to send verification code. Please check your email and try again.');
-      } else {
-        setSuccess('If this email is approved, a 6-digit code is on its way.');
-        setStep('code');
-        setTimeout(
-          () => {
-            setIsCodeExpired(true);
-          },
-          8 * 60 * 1000,
-        );
-      }
+      setSuccess(successMessage);
+      setStep('code');
+      setTimeout(() => setIsCodeExpired(true), 8 * 60 * 1000);
     } catch (err) {
-      console.error('Unexpected error requesting code', err);
-      setError('Something went wrong. Please try again.');
+      console.error('Error requesting code', err);
+      setError('Unable to send verification code. Please check your email and try again.');
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const handleEmailSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void requestCode('If this email is approved, a 6-digit code is on its way.');
   };
 
   const handleCodeSubmit = async (e: React.FormEvent) => {
@@ -124,41 +109,22 @@ export default function SignInPage() {
     setIsCodeExpired(false);
   };
 
-  const handleResendCode = async () => {
-    if (!email) return;
+  const messages = (
+    <>
+      {error && (
+        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-700 dark:text-rose-200">
+          {error}
+        </div>
+      )}
 
-    const normalizedEmail = email.trim().toLowerCase();
-
-    setIsLoading(true);
-    setError('');
-    setSuccess('');
-    setCodeAttempts(0);
-    setIsCodeExpired(false);
-
-    try {
-      const result = await signIn('email', {
-        email: normalizedEmail,
-        redirect: false,
-      });
-
-      if (result?.error) {
-        setError('Unable to resend verification code. Please try again.');
-      } else {
-        setSuccess('If this email is approved, a new code is on its way.');
-        setTimeout(
-          () => {
-            setIsCodeExpired(true);
-          },
-          8 * 60 * 1000,
-        );
-      }
-    } catch (err) {
-      console.error('Unexpected error resending code', err);
-      setError('Unable to resend code. Please try again.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
+      {success && (
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-200">
+          <CheckCircle className="h-4 w-4" />
+          <span>{success}</span>
+        </div>
+      )}
+    </>
+  );
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-white px-4 py-8 text-slate-900 dark:bg-slate-950 dark:text-slate-50">
@@ -205,18 +171,7 @@ export default function SignInPage() {
               </p>
             </div>
 
-            {error && (
-              <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-700 dark:text-rose-200">
-                {error}
-              </div>
-            )}
-
-            {success && (
-              <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-200">
-                <CheckCircle className="h-4 w-4" />
-                <span>{success}</span>
-              </div>
-            )}
+            {messages}
 
             <button
               type="submit"
@@ -286,18 +241,7 @@ export default function SignInPage() {
               </div>
             </div>
 
-            {error && (
-              <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-700 dark:text-rose-200">
-                {error}
-              </div>
-            )}
-
-            {success && (
-              <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-200">
-                <CheckCircle className="h-4 w-4" />
-                <span>{success}</span>
-              </div>
-            )}
+            {messages}
 
             <div className="space-y-3">
               <button
@@ -327,7 +271,9 @@ export default function SignInPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={handleResendCode}
+                  onClick={() =>
+                    requestCode('If this email is approved, a new code is on its way.')
+                  }
                   className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-transparent px-3 py-2 text-xs font-medium text-slate-600 hover:text-sky-600 dark:text-slate-300 dark:hover:text-sky-300"
                   disabled={isLoading}
                 >

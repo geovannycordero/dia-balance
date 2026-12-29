@@ -326,9 +326,7 @@ describe('offline entries', () => {
   it('syncs a new entry, including one queued before edits were supported, as a creation', async () => {
     await sync([queued]);
 
-    expect(requests()).toEqual([
-      expect.objectContaining({ url: '/api/actions', method: 'POST' }),
-    ]);
+    expect(requests()).toEqual([expect.objectContaining({ url: '/api/actions', method: 'POST' })]);
     expect(queue()).toEqual([]);
   });
 

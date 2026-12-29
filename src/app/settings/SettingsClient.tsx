@@ -6,7 +6,11 @@ import { useState } from 'react';
 
 import type { UserPreferences } from '@/lib/user-preferences';
 
-import { type ActionType, ACTION_TYPE_LABELS, ACTION_TYPE_VALUES } from '@/app/constants/action-types';
+import {
+  type ActionType,
+  ACTION_TYPE_LABELS,
+  ACTION_TYPE_VALUES,
+} from '@/app/constants/action-types';
 import { Navigation } from '@/components/Navigation';
 import { useToast } from '@/components/ToastProvider';
 

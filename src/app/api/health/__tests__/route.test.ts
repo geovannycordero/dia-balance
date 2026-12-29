@@ -17,7 +17,6 @@ describe('/api/health', () => {
 
   describe('GET', () => {
     it('should return 200 with ok status when database is reachable', async () => {
-       
       (mockPrisma.$queryRaw as jest.Mock).mockResolvedValue([{ '?column?': 1 }]);
 
       const response = await GET();
@@ -29,7 +28,6 @@ describe('/api/health', () => {
     });
 
     it('should return 503 with error status when database is unreachable', async () => {
-       
       (mockPrisma.$queryRaw as jest.Mock).mockRejectedValue(new Error('Connection refused'));
 
       const response = await GET();
@@ -41,7 +39,6 @@ describe('/api/health', () => {
     });
 
     it('should always set Cache-Control: no-store', async () => {
-       
       (mockPrisma.$queryRaw as jest.Mock).mockResolvedValue([]);
 
       const response = await GET();
