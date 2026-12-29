@@ -56,7 +56,7 @@ export async function PATCH(req: Request, { params }: RouteParams) {
     where: { id },
     data: {
       timestamp,
-      notes: data.notes ?? existing.notes ?? undefined,
+      notes: data.notes !== undefined ? data.notes : existing.notes,
       bloodGlucose: 'bloodGlucose' in data ? (data.bloodGlucose ?? null) : existing.bloodGlucose,
       glucoseContext:
         'glucoseContext' in data ? (data.glucoseContext ?? null) : existing.glucoseContext,
