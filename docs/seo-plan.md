@@ -4,7 +4,7 @@ Researched 2026-12-29 against the repo, the live site and current Google documen
 
 **Scope decided:** self-registration with manual admin approval, English only, a few static pages, no blog.
 
-**Status:** phases 0, 2 and 3 are implemented. Still open: the domain (phase 1), legal review, the two search-intent pages (phase 4) and launch (phase 5). Confirmed: free, US audience, approval within 24 hours. The findings below describe the site before this work.
+**Status:** phases 0, 2 and 3 are implemented. The domain is `dia-balance.app` (phase 1): its redirect and `SITE_URL` are in the code. Still open: legal review, the two search-intent pages (phase 4) and launch (phase 5). Confirmed: free, US audience, approval within 24 hours. The findings below describe the site before this work.
 
 ## Summary
 
@@ -94,19 +94,7 @@ Do this before promoting any URL, so you don't have to migrate rankings later.
 6. **Before redirecting, ask current users to open the app online and let it sync.** Offline entries live in `localStorage`, which is tied to the domain. Unsynced health records would be stranded on the old address. Users will also need to sign in again and reinstall the home-screen app.
 7. Redirect the old host permanently, and keep it for at least a year. [10]
 
-```ts
-// next.config.ts
-async redirects() {
-  return [
-    {
-      source: '/:path*',
-      has: [{ type: 'host', value: 'dia-balance-production.up.railway.app' }],
-      destination: 'https://YOUR-DOMAIN/:path*',
-      permanent: true,
-    },
-  ];
-},
-```
+The redirect is in `next.config.ts`. It skips `/api/` so a tab still open on the old address can sync.
 
 ## Phase 2: Landing page and technical basics
 
@@ -240,10 +228,6 @@ One Playwright file, `e2e/seo.spec.ts`, run **signed out** (`storageState: { coo
 5. The two search-intent pages.
 
 Release 3 and 4 together.
-
-## Decisions needed
-
-1. Which domain?
 
 ## Sources
 

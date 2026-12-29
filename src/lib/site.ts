@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 
-// Change this one line when the custom domain is live
-export const SITE_URL = 'https://dia-balance-production.up.railway.app';
+export const SITE_URL = 'https://dia-balance.app';
 
 // Shown on the about and legal pages.
 export const OPERATOR_NAME = 'Geovanny Cordero Valverde';
