@@ -1,13 +1,12 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth/next';
 
 import type { Action } from '@prisma/client';
 
 import { ActionType } from '@/app/constants/action-types';
-import { authOptions } from '@/lib/auth';
 import { getBloodPressureCategory } from '@/lib/blood-pressure';
 import { createLocalClock, type LocalClock } from '@/lib/date-utils';
 import { prisma } from '@/lib/prisma';
+import { getSessionUser } from '@/lib/session';
 
 type AnalyticsRequestQuery = {
   from?: string;
@@ -16,14 +15,7 @@ type AnalyticsRequestQuery = {
 };
 
 export async function GET(req: Request) {
-  const session = await getServerSession(authOptions);
-
-  if (!session?.user?.email) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const userId = (session.user as any).id as string | undefined;
+  const userId = (await getSessionUser())?.id;
   if (!userId) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }

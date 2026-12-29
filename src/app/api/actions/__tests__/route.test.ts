@@ -633,11 +633,9 @@ describe('/api/actions', () => {
       expect(data.foodDescription).toBe(createdAction.foodDescription);
       expect(data.foodCarbs).toBeNull();
       expect(mockPrisma.action.create).toHaveBeenCalledWith({
-        data: expect.objectContaining({
-          foodDescription: payload.foodDescription,
-          foodCarbs: undefined,
-        }),
+        data: expect.objectContaining({ foodDescription: payload.foodDescription }),
       });
+      expect(mockPrisma.action.create.mock.calls[0][0].data.foodCarbs).toBeUndefined();
     });
 
     it('should create food action with a foodImageKey', async () => {
@@ -909,6 +907,27 @@ describe('/api/actions', () => {
 
       expect(response.status).toBe(400);
       expect(data.error).toBe('Invalid payload');
+    });
+
+    it('should ignore an id or userId chosen by the client', async () => {
+      mockPrisma.action.create.mockResolvedValue({ id: 'action-1' });
+
+      const response = await POST(
+        new Request('http://localhost/api/actions', {
+          method: 'POST',
+          body: JSON.stringify({
+            type: ActionType.WEIGHT,
+            weightValue: 80,
+            id: 'chosen-id',
+            userId: 'someone-else',
+          }),
+        }),
+      );
+
+      expect(response.status).toBe(201);
+      const { data } = mockPrisma.action.create.mock.calls[0][0];
+      expect(data).not.toHaveProperty('id');
+      expect(data.userId).toBe(mockUserId);
     });
   });
 });

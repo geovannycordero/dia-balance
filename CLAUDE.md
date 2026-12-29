@@ -43,7 +43,7 @@ yarn prisma studio                # GUI browser for DB
 
 **Flat Action schema**: All health action types (blood glucose, insulin, medication, food, exercise, sleep, symptoms, weight, hydration, blood pressure) are stored in a single `Action` table with nullable type-specific columns. The discriminated union in `src/lib/action-schemas.ts` (Zod) enforces required fields per type at the API boundary.
 
-**API routes** (`src/app/api/`): All routes use `getServerSession` to extract `userId` from the JWT token. Session userId is attached in the `jwt` callback in `authOptions` and accessed via `(session.user as any).id`.
+**API routes** (`src/app/api/`): Protected routes and pages call `getSessionUser()` from `src/lib/session.ts`, which returns `{ id, email }` or `null`. The user ID is attached in the `jwt` callback in `authOptions`.
 
 **User preferences** (`src/lib/user-preferences.ts`): Stored as a JSON blob in `User.preferences`. Controls which action types appear in the logger and which analytics charts are visible. Parsed/validated with Zod on read; falls back to `DEFAULT_PREFERENCES` silently.
 

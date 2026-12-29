@@ -7,7 +7,6 @@ export const ActionTypeSchema = z.enum(ACTION_TYPE_VALUES);
 export type ActionType = z.infer<typeof ActionTypeSchema>;
 
 export const baseActionSchema = z.object({
-  id: z.string().optional(),
   type: ActionTypeSchema,
   timestamp: z.string().datetime().optional(), // ISO string from client
   notes: z.string().max(1000).optional().nullable(),

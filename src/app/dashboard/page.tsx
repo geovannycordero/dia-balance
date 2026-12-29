@@ -1,25 +1,14 @@
 import { redirect } from 'next/navigation';
-import { getServerSession } from 'next-auth/next';
 
 import { DashboardClient } from '@/app/dashboard/DashboardClient';
-import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getViewUrl } from '@/lib/r2';
+import { getSessionUser } from '@/lib/session';
 import { getUserPreferences } from '@/lib/user-preferences';
 
 export default async function DashboardPage() {
-  const session = await getServerSession(authOptions);
-
-  if (!session?.user) {
-    redirect('/auth/signin');
-  }
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const userId = (session.user as any).id as string | undefined;
-
-  if (!userId) {
-    redirect('/auth/signin');
-  }
+  const sessionUser = await getSessionUser();
+  if (!sessionUser) redirect('/auth/signin');
 
   // Calculate 24 hours ago in UTC
   const twentyFourHoursAgo = new Date();
@@ -28,7 +17,7 @@ export default async function DashboardPage() {
   const [actions, user] = await Promise.all([
     prisma.action.findMany({
       where: {
-        userId,
+        userId: sessionUser.id,
         timestamp: {
           gte: twentyFourHoursAgo.toISOString(),
         },
@@ -36,13 +25,13 @@ export default async function DashboardPage() {
       orderBy: { timestamp: 'desc' },
     }),
     prisma.user.findUnique({
-      where: { id: userId },
+      where: { id: sessionUser.id },
       select: { preferences: true, name: true, email: true },
     }),
   ]);
 
   const preferences = getUserPreferences(user ?? { preferences: null });
-  const userName = user?.name || session.user.email || 'User';
+  const userName = user?.name || sessionUser.email;
 
   const actionsWithImageUrls = await Promise.all(
     actions.map(async (action) =>

@@ -1,27 +1,24 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth/next';
 
-import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { deleteUserObjects } from '@/lib/r2';
+import { getSessionUser } from '@/lib/session';
 
 export async function DELETE() {
-  const session = await getServerSession(authOptions);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const userId = (session?.user as any)?.id as string | undefined;
-  if (!session?.user?.email || !userId) {
+  const user = await getSessionUser();
+  if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   try {
     // Photos first: if this fails the account survives and the user can retry
-    await deleteUserObjects(userId);
+    await deleteUserObjects(user.id);
     // Actions, accounts and sessions are removed by cascade
     await prisma.$transaction([
       prisma.verificationToken.deleteMany({
-        where: { identifier: session.user.email.toLowerCase() },
+        where: { identifier: user.email.toLowerCase() },
       }),
-      prisma.user.deleteMany({ where: { id: userId } }),
+      prisma.user.deleteMany({ where: { id: user.id } }),
     ]);
   } catch (error) {
     console.error('Account deletion failed:', error);

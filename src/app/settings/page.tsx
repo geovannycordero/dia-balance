@@ -1,27 +1,16 @@
 import { redirect } from 'next/navigation';
-import { getServerSession } from 'next-auth/next';
 
 import { SettingsClient } from '@/app/settings/SettingsClient';
-import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { getSessionUser } from '@/lib/session';
 import { getUserPreferences } from '@/lib/user-preferences';
 
 export default async function SettingsPage() {
-  const session = await getServerSession(authOptions);
-
-  if (!session?.user) {
-    redirect('/auth/signin');
-  }
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const userId = (session.user as any).id as string | undefined;
-
-  if (!userId) {
-    redirect('/auth/signin');
-  }
+  const sessionUser = await getSessionUser();
+  if (!sessionUser) redirect('/auth/signin');
 
   const user = await prisma.user.findUnique({
-    where: { id: userId },
+    where: { id: sessionUser.id },
     select: {
       id: true,
       email: true,
