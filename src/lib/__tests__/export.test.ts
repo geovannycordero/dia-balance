@@ -45,8 +45,8 @@ jest.mock('jspdf-autotable', () => ({
 }));
 
 jest.mock('@/lib/date-utils', () => ({
-  formatDateDDMMYYYY: jest.fn((d: unknown) => String(d)),
-  formatDateTimeDDMMYYYY: jest.fn((d: unknown) => String(d)),
+  formatDate: jest.fn((d: unknown) => String(d)),
+  formatDateTime: jest.fn((d: unknown) => String(d)),
 }));
 
 const baseData = {

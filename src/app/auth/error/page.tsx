@@ -1,11 +1,12 @@
 type ErrorPageProps = {
-  searchParams: { error?: string };
+  searchParams: Promise<{ error?: string }>;
 };
 
-export default function AuthErrorPage({ searchParams }: ErrorPageProps) {
+export default async function AuthErrorPage({ searchParams }: ErrorPageProps) {
+  const { error } = await searchParams;
   const message =
-    searchParams.error === 'AccessDenied'
-      ? 'You are not allowed to sign in with this email.'
+    error === 'AccessDenied'
+      ? 'This email is not approved yet. If you have requested access, we will email you once it is.'
       : 'Something went wrong during sign-in. Please try again.';
 
   return (

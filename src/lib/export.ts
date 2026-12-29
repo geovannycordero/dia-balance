@@ -1,7 +1,8 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
-import { formatDateDDMMYYYY, formatDateTimeDDMMYYYY } from './date-utils';
+import { describeCorrelation } from './correlation';
+import { formatDate, formatDateTime } from './date-utils';
 
 type JsPDFWithAutoTable = jsPDF & {
   lastAutoTable: {
@@ -90,8 +91,8 @@ export function exportToPDF(data: AnalyticsData, agpChartImage?: string): void {
   yPos += 10;
 
   doc.setFontSize(12);
-  const fromDate = formatDateDDMMYYYY(data.range.from);
-  const toDate = formatDateDDMMYYYY(data.range.to);
+  const fromDate = formatDate(data.range.from);
+  const toDate = formatDate(data.range.to);
   doc.text(`Period: ${fromDate} to ${toDate}`, margin, yPos);
   yPos += 15;
 
@@ -160,7 +161,7 @@ export function exportToPDF(data: AnalyticsData, agpChartImage?: string): void {
       const dateObj = new Date(r.timestamp);
       const dayKey = `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}-${String(dateObj.getDate()).padStart(2, '0')}`;
       if (dayKey !== currentDay) { currentDay = dayKey; dayIndex++; }
-      glucoseData.push([formatDateTimeDDMMYYYY(r.timestamp), `${r.value} mg/dL`, r.context ?? '-', r.notes?.trim() || '-']);
+      glucoseData.push([formatDateTime(r.timestamp), `${r.value} mg/dL`, r.context ?? '-', r.notes?.trim() || '-']);
       dayIndices.push(dayIndex);
     });
 
@@ -189,7 +190,7 @@ export function exportToPDF(data: AnalyticsData, agpChartImage?: string): void {
     yPos += 8;
 
     const bpData = data.bloodPressure.map((r) => [
-      formatDateTimeDDMMYYYY(r.timestamp),
+      formatDateTime(r.timestamp),
       `${r.systolic}/${r.diastolic} mm Hg`,
       r.category === 'normal' ? 'Normal'
         : r.category === 'elevated' ? 'Elevated'
@@ -222,14 +223,13 @@ export function exportToPDF(data: AnalyticsData, agpChartImage?: string): void {
       yPos += 8;
       doc.setFontSize(11);
       doc.text(`Correlation Coefficient (r): ${data.bpGlucoseCorrelation.coefficient.toFixed(2)}`, margin, yPos); yPos += 7;
-      doc.text(`Strength: ${data.bpGlucoseCorrelation.strength.charAt(0).toUpperCase() + data.bpGlucoseCorrelation.strength.slice(1)}`, margin, yPos); yPos += 7;
-      doc.text(`Direction: ${data.bpGlucoseCorrelation.direction.charAt(0).toUpperCase() + data.bpGlucoseCorrelation.direction.slice(1)}`, margin, yPos); yPos += 7;
-      doc.text(
-        data.bpGlucoseCorrelation.direction === 'positive'
-          ? 'Higher glucose tends to coincide with higher blood pressure.'
-          : 'Higher glucose tends to coincide with lower blood pressure.',
-        margin, yPos,
+      const { title, text } = describeCorrelation(
+        data.bpGlucoseCorrelation,
+        'Higher glucose tends to coincide with higher blood pressure',
+        'Higher glucose tends to coincide with lower blood pressure',
       );
+      doc.text(title, margin, yPos); yPos += 7;
+      doc.text(`${text}.`, margin, yPos);
       yPos += 15;
     }
   }
@@ -242,7 +242,7 @@ export function exportToPDF(data: AnalyticsData, agpChartImage?: string): void {
     yPos += 8;
 
     const insulinData = data.insulin.map((r) => [
-      formatDateTimeDDMMYYYY(r.timestamp),
+      formatDateTime(r.timestamp),
       `${r.units} units`,
       r.insulinType ?? '-',
       r.notes?.trim() || '-',
@@ -293,7 +293,7 @@ export function exportToPDF(data: AnalyticsData, agpChartImage?: string): void {
     doc.setPage(i);
     doc.setFontSize(10);
     doc.text(`Page ${i} of ${totalPages}`, pageWidth - margin - 30, pageHeight - 10);
-    doc.text(`Generated on ${formatDateTimeDDMMYYYY(new Date())}`, margin, pageHeight - 10);
+    doc.text(`Generated on ${formatDateTime(new Date())}`, margin, pageHeight - 10);
   }
 
   const filename = `dia-balance-analytics-${new Date().toISOString().split('T')[0]}.pdf`;
@@ -324,8 +324,8 @@ function addGlucoseStatisticsPage(
   yPos += 16;
 
   // Date range + days
-  const fromDate = formatDateDDMMYYYY(data.range.from);
-  const toDate = formatDateDDMMYYYY(data.range.to);
+  const fromDate = formatDate(data.range.from);
+  const toDate = formatDate(data.range.to);
   doc.setFontSize(12);
   doc.setFont('helvetica', 'bold');
   doc.text(`${fromDate} – ${toDate}`, margin, yPos);

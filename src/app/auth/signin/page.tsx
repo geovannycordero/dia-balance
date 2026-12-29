@@ -1,6 +1,7 @@
 'use client';
 
 import { Loader2, Mail, ArrowLeft, CheckCircle } from 'lucide-react';
+import Link from 'next/link';
 import { signIn } from 'next-auth/react';
 import { useState } from 'react';
 
@@ -43,7 +44,7 @@ export default function SignInPage() {
         console.error('Error requesting code', result.error);
         setError('Unable to send verification code. Please check your email and try again.');
       } else {
-        setSuccess('Verification code sent. Please check your email and enter the 6-digit code.');
+        setSuccess('If this email is approved, a 6-digit code is on its way.');
         setStep('code');
         setTimeout(
           () => {
@@ -143,7 +144,7 @@ export default function SignInPage() {
       if (result?.error) {
         setError('Unable to resend verification code. Please try again.');
       } else {
-        setSuccess('New verification code sent.');
+        setSuccess('If this email is approved, a new code is on its way.');
         setTimeout(
           () => {
             setIsCodeExpired(true);
@@ -194,7 +195,13 @@ export default function SignInPage() {
                 disabled={isLoading}
               />
               <p className="text-xs text-slate-600 dark:text-slate-500">
-                Only pre-approved email addresses can sign in.
+                New here?{' '}
+                <Link
+                  href="/request-access"
+                  className="font-medium text-sky-700 underline dark:text-sky-400"
+                >
+                  Request access
+                </Link>
               </p>
             </div>
 
@@ -258,7 +265,7 @@ export default function SignInPage() {
               />
               <div className="space-y-1 text-center text-xs text-slate-600 dark:text-slate-400">
                 <p>
-                  Enter the 6-digit code sent to{' '}
+                  Enter the 6-digit code for{' '}
                   <span className="font-medium text-slate-900 dark:text-slate-100">{email}</span>.
                 </p>
                 {isCodeExpired && (

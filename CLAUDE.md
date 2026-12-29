@@ -37,7 +37,9 @@ yarn prisma studio                # GUI browser for DB
 
 **Next.js App Router with server/client split**: Every page (`page.tsx`) is a React Server Component that fetches initial data server-side and passes it to a `*Client.tsx` co-located file that handles all interactivity (forms, state, real-time updates). This keeps data fetching on the server while enabling rich client interactions.
 
-**Authentication** (`src/lib/auth.ts`): Two-provider NextAuth setup. In development, verification codes are printed to the console instead of sending emails — no email service needed locally. In production, Resend sends the OTP. Access is gated by `User.isActive` — users must be manually created in the DB to gain access (no self-registration). The `signIn` callback enforces this. `middleware.ts` protects `/dashboard` and `/analytics` routes.
+**Authentication** (`src/lib/auth.ts`): Two-provider NextAuth setup. In development, verification codes are printed to the console instead of sending emails — no email service needed locally. In production, Resend sends the OTP. Access is gated by `User.isActive`, enforced in the `signIn` callback and `authorize`. `/request-access` creates inactive users; admins listed in `ADMIN_EMAILS` approve them at `/admin`. Requesting access or a code must respond identically for known and unknown emails. `src/proxy.ts` (formerly middleware) protects `/dashboard` and `/analytics` and sends signed-in users from `/` to `/dashboard`.
+
+**Public pages**: Use `PublicPage`/`TextPage` and `pageMetadata()` from `src/lib/site.ts`, which also holds `SITE_URL`. Add new pages to `src/app/sitemap.ts`.
 
 **Flat Action schema**: All health action types (blood glucose, insulin, medication, food, exercise, sleep, symptoms, weight, hydration, blood pressure) are stored in a single `Action` table with nullable type-specific columns. The discriminated union in `src/lib/action-schemas.ts` (Zod) enforces required fields per type at the API boundary.
 
@@ -62,6 +64,7 @@ Copy `.env.example` to `.env`. Key variables:
 - `DATABASE_URL` — PostgreSQL connection string (default matches `docker-compose.yml`)
 - `NEXTAUTH_SECRET` — generate with `openssl rand -base64 32`
 - `NEXTAUTH_URL` — `http://localhost:3000` for local dev
+- `ADMIN_EMAILS` — comma-separated emails allowed to use `/admin` and notified of access requests
 - `RESEND_API_KEY` — only required in production; dev uses console logging
 
 <!-- BEGIN:nextjs-agent-rules -->

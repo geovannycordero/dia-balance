@@ -881,12 +881,34 @@ describe('/api/analytics', () => {
       expect(data.insights).toBeDefined();
       expect(Array.isArray(data.insights)).toBe(true);
       expect(data.insights.length).toBeGreaterThan(0);
-      // Should have insight about exercise and glucose
-      const exerciseInsight = data.insights.find((insight: string) => insight.includes('exercise'));
-      expect(exerciseInsight).toBeDefined();
+      // Having both data types is not evidence of a relationship, so none may be claimed
+      expect(data.insights.join(' ')).not.toMatch(/exercise|sleep|insulin/i);
       // Should have insight about weight change
       const weightInsight = data.insights.find((insight: string) => insight.includes('weight'));
       expect(weightInsight).toBeDefined();
+    });
+
+    it('returns null, not 0, for AGP slots without readings', async () => {
+      mockPrisma.action.findMany.mockResolvedValue([
+        {
+          id: '1',
+          userId: mockUserId,
+          type: ActionType.BLOOD_GLUCOSE,
+          timestamp: new Date(2024, 0, 1, 6, 10),
+          bloodGlucose: 120,
+        },
+      ]);
+
+      const response = await GET(
+        new Request('http://localhost/api/analytics?from=2024-01-01&to=2024-01-07'),
+      );
+      const { agp } = await response.json();
+
+      expect(agp.slots[12].p50).toBe(120);
+      expect(agp.slots.filter((s: { p50: number | null }) => s.p50 === null)).toHaveLength(47);
+      expect(agp.hourlyAverages.filter((h: { avg: number | null }) => h.avg === null)).toHaveLength(
+        11,
+      );
     });
 
     describe('insulin vs carbs', () => {

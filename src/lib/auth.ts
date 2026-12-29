@@ -1,88 +1,59 @@
 import { PrismaAdapter } from '@next-auth/prisma-adapter';
 import CredentialsProvider from 'next-auth/providers/credentials';
-import EmailProvider, { type EmailConfig } from 'next-auth/providers/email';
-import { Resend } from 'resend';
+import EmailProvider from 'next-auth/providers/email';
 
 import type { NextAuthOptions } from 'next-auth';
 
+import { sendEmail } from '@/lib/email';
 import { prisma } from '@/lib/prisma';
+import { rateLimit } from '@/lib/rate-limit';
 import { issueVerificationCode } from '@/lib/verification-code';
 
-// Simple dev email provider: log codes to console instead of sending
-function createDevEmailProvider(config: EmailConfig) {
-  return EmailProvider({
-    ...config,
-    async sendVerificationRequest({ identifier: email }) {
-      const code = await issueVerificationCode(email);
-      const normalizedEmail = email.trim().toLowerCase();
+const FIFTEEN_MINUTES = 15 * 60 * 1000;
 
-      // Dev-friendly: log code instead of sending real email
-      const bar = '\x1b[36m' + '─'.repeat(48) + '\x1b[0m';
-      // eslint-disable-next-line no-console
-      console.log(
-        `\n${bar}\n` +
-          `\x1b[1m  🔐  DEV — SIGN-IN CODE\x1b[0m\n` +
-          `${bar}\n` +
-          `  \x1b[2mEmail :\x1b[0m  \x1b[33m${normalizedEmail}\x1b[0m\n` +
-          `  \x1b[2mCode  :\x1b[0m  \x1b[1m\x1b[32m${code}\x1b[0m\n` +
-          `  \x1b[2mExpires in 10 minutes\x1b[0m\n` +
-          `${bar}\n`,
-      );
-    },
+async function sendSignInCode(rawEmail: string): Promise<void> {
+  const email = rawEmail.trim().toLowerCase();
+  if (!rateLimit(`code-request:${email}`, 5, FIFTEEN_MINUTES)) return;
+
+  const user = await prisma.user.findUnique({ where: { email }, select: { isActive: true } });
+  if (!user?.isActive) return;
+
+  const code = await issueVerificationCode(email);
+  const appName = process.env.APP_NAME || 'Dia Balance';
+
+  await sendEmail({
+    to: email,
+    subject: `Your verification code for ${appName}`,
+    html: `
+      <div style="font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 600px; margin: 0 auto;">
+        <h2 style="color: #111827; text-align: center; margin-bottom: 24px;">${appName}</h2>
+        <p>Your login verification code is:</p>
+        <div style="background-color: #F3F4F6; padding: 16px; text-align: center; margin: 16px 0; border-radius: 8px;">
+          <span style="font-size: 32px; font-weight: 600; letter-spacing: 0.3em; color: #2563EB;">${code}</span>
+        </div>
+        <p style="font-size: 14px; color: #4B5563;">This code will expire in 10 minutes.</p>
+        <p style="font-size: 14px; color: #6B7280;">If you did not request this code, you can safely ignore this email.</p>
+      </div>
+    `,
+    text: `Your verification code is: ${code}\n\nThis code will expire in 10 minutes.`,
   });
 }
-
-// Resend client for production email sending
-const resend =
-  process.env.NODE_ENV === 'production' && process.env.RESEND_API_KEY
-    ? new Resend(process.env.RESEND_API_KEY)
-    : null;
 
 export const authOptions: NextAuthOptions = {
   adapter: PrismaAdapter(prisma),
   secret: process.env.NEXTAUTH_SECRET,
   providers: [
-    process.env.NODE_ENV !== 'production'
-      ? createDevEmailProvider({
-          server: '',
-          from: process.env.EMAIL_FROM || 'noreply@example.com',
-        } as EmailConfig)
-      : EmailProvider({
-          server: '',
-          from: process.env.EMAIL_FROM,
-          async sendVerificationRequest({ identifier: email, provider }) {
-            if (!resend) {
-              throw new Error('Resend not configured');
-            }
-
-            const code = await issueVerificationCode(email);
-
-            const appName = process.env.APP_NAME || 'Dia Balance';
-
-            const { error } = await resend.emails.send({
-              from: provider.from,
-              to: [email],
-              subject: `Your verification code for ${appName}`,
-              html: `
-                <div style="font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 600px; margin: 0 auto;">
-                  <h2 style="color: #111827; text-align: center; margin-bottom: 24px;">${appName}</h2>
-                  <p>Your login verification code is:</p>
-                  <div style="background-color: #F3F4F6; padding: 16px; text-align: center; margin: 16px 0; border-radius: 8px;">
-                    <span style="font-size: 32px; font-weight: 600; letter-spacing: 0.3em; color: #2563EB;">${code}</span>
-                  </div>
-                  <p style="font-size: 14px; color: #4B5563;">This code will expire in 10 minutes.</p>
-                  <p style="font-size: 14px; color: #6B7280;">If you did not request this code, you can safely ignore this email.</p>
-                </div>
-              `,
-              text: `Your verification code is: ${code}\n\nThis code will expire in 10 minutes.`,
-            });
-
-            if (error) {
-              console.error('Resend error:', error);
-              throw new Error(`Failed to send email: ${error.message}`);
-            }
-          },
-        }),
+    EmailProvider({
+      server: '',
+      from: process.env.EMAIL_FROM,
+      // Not awaited: neither the response nor its timing may reveal whether an address has an
+      // account, because having one here implies something about the person's health.
+      async sendVerificationRequest({ identifier }) {
+        void sendSignInCode(identifier).catch((error) =>
+          console.error('Failed to send sign-in code:', error),
+        );
+      },
+    }),
     CredentialsProvider({
       id: 'email-code',
       name: 'Email Code',
@@ -94,6 +65,7 @@ export const authOptions: NextAuthOptions = {
         if (!credentials?.email || !credentials?.code) return null;
 
         const normalizedEmail = credentials.email.trim().toLowerCase();
+        if (!rateLimit(`code-attempt:${normalizedEmail}`, 10, FIFTEEN_MINUTES)) return null;
 
         try {
           const verificationToken = await prisma.verificationToken.findFirst({
@@ -191,7 +163,10 @@ export const authOptions: NextAuthOptions = {
       }
       return session;
     },
-    async signIn({ user }) {
+    async signIn({ user, email: emailRequest }) {
+      // Requesting a code always "succeeds"; sendSignInCode decides whether to send one.
+      if (emailRequest?.verificationRequest) return true;
+
       const email = user.email?.trim().toLowerCase();
       if (!email) return false;
 

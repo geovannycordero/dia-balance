@@ -4,39 +4,39 @@
  */
 
 /**
- * Format a UTC date to dd/mm/YYYY format (displayed in user's local timezone)
+ * Format a UTC date to mm/dd/YYYY format (displayed in user's local timezone)
  * @param date - Date object or ISO string in UTC
- * @returns Formatted date string in dd/mm/YYYY format
+ * @returns Formatted date string in mm/dd/YYYY format
  */
-const dateFormatter = new Intl.DateTimeFormat('en-GB', {
+const dateFormatter = new Intl.DateTimeFormat('en-US', {
   day: '2-digit',
   month: '2-digit',
   year: 'numeric',
 });
 
-export function formatDateDDMMYYYY(date: Date | string): string {
+export function formatDate(date: Date | string): string {
   const dateObj = typeof date === 'string' ? new Date(date) : date;
   return dateFormatter.format(dateObj);
 }
 
 /**
- * Format a UTC date with time to dd/mm/YYYY HH:mm format (displayed in user's local timezone)
+ * Format a UTC date with time to mm/dd/YYYY hh:mm AM/PM format (displayed in user's local timezone)
  * @param date - Date object or ISO string in UTC
- * @returns Formatted date string in dd/mm/YYYY HH:mm format
+ * @returns Formatted date string in mm/dd/YYYY hh:mm AM/PM format
  */
-const dateTimeFormatter = new Intl.DateTimeFormat('en-GB', {
+const dateTimeFormatter = new Intl.DateTimeFormat('en-US', {
   day: '2-digit',
   month: '2-digit',
   year: 'numeric',
   hour: '2-digit',
   minute: '2-digit',
-  hourCycle: 'h23',
 });
 
-export function formatDateTimeDDMMYYYY(date: Date | string): string {
+export function formatDateTime(date: Date | string): string {
   const dateObj = typeof date === 'string' ? new Date(date) : date;
-  // en-GB renders this as "dd/mm/yyyy, HH:mm" — normalize the comma+whitespace to a single space
-  return dateTimeFormatter.format(dateObj).replace(/,\s*/, ' ');
+  // en-US renders "mm/dd/yyyy, hh:mm AM". Newer ICU versions put a narrow no-break space before AM/PM,
+  // which jsPDF's built-in fonts can't draw, so normalize every separator to a plain space.
+  return dateTimeFormatter.format(dateObj).replace(/,?\s+/g, ' ');
 }
 
 /**

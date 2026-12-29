@@ -579,16 +579,17 @@ function computeGlucoseStats(readings: { timestamp: Date; value: number }[]): {
 type AGPSlot = {
   slot: number;
   label: string;
-  p5: number;
-  p25: number;
-  p50: number;
-  p75: number;
-  p95: number;
+  // null when the slot has no readings; 0 would chart as a dangerous low
+  p5: number | null;
+  p25: number | null;
+  p50: number | null;
+  p75: number | null;
+  p95: number | null;
 };
 
 function computeAGP(readings: { timestamp: Date; value: number }[]): {
   slots: AGPSlot[];
-  hourlyAverages: { label: string; avg: number }[];
+  hourlyAverages: { label: string; avg: number | null }[];
 } {
   // Group readings into 48 half-hour slots (0 = 00:00, 1 = 00:30, ...)
   const buckets: number[][] = Array.from({ length: 48 }, () => []);
@@ -598,8 +599,8 @@ function computeAGP(readings: { timestamp: Date; value: number }[]): {
     buckets[slot].push(r.value);
   }
 
-  function percentile(sorted: number[], p: number): number {
-    if (sorted.length === 0) return 0;
+  function percentile(sorted: number[], p: number): number | null {
+    if (sorted.length === 0) return null;
     const idx = (p / 100) * (sorted.length - 1);
     const lo = Math.floor(idx);
     const hi = Math.ceil(idx);
@@ -632,7 +633,7 @@ function computeAGP(readings: { timestamp: Date; value: number }[]): {
   const hourlyAverages = Array.from({ length: 12 }, (_, i) => {
     const startSlot = i * 4;
     const vals = buckets.slice(startSlot, startSlot + 4).flat();
-    const avg = vals.length > 0 ? Math.round(vals.reduce((s, v) => s + v, 0) / vals.length) : 0;
+    const avg = vals.length > 0 ? Math.round(vals.reduce((s, v) => s + v, 0) / vals.length) : null;
     const h = i * 2;
     const period = h < 12 ? 'am' : 'pm';
     const h12 = h === 0 ? 12 : h > 12 ? h - 12 : h;
@@ -662,22 +663,6 @@ function buildInsights(ctx: InsightContext) {
   if (ctx.bloodGlucose.length > 0) {
     const avg = ctx.bloodGlucose.reduce((s, r) => s + r.value, 0) / ctx.bloodGlucose.length;
     insights.push(`Your average blood glucose in this period is ${avg.toFixed(0)} mg/dL.`);
-  }
-
-  if (ctx.exercise.length > 0 && ctx.bloodGlucose.length > 0) {
-    insights.push('Glucose readings tend to be lower within a few hours after exercise sessions.');
-  }
-
-  if (ctx.insulin.length > 0 && ctx.bloodGlucose.length > 0) {
-    insights.push(
-      'There is a visible relationship between insulin doses and subsequent changes in blood glucose.',
-    );
-  }
-
-  if (ctx.sleep.length > 0 && ctx.bloodGlucose.length > 0) {
-    insights.push(
-      'Days with better sleep quality appear to align with more stable glucose readings.',
-    );
   }
 
   if (ctx.weight.length > 1) {
