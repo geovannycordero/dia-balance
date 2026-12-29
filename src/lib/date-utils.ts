@@ -112,3 +112,30 @@ export function getCurrentLocalDateTime(): string {
   const now = new Date();
   return utcToLocal(now);
 }
+
+export type LocalClock = (date: Date) => { day: string; minuteOfDay: number };
+
+/**
+ * Returns a function giving the calendar day and time of day in a time zone (default: the runtime's).
+ * `day` has no UTC offset on purpose: browsers parse it as local midnight, so it can't shift a day.
+ * @throws RangeError if the time zone is invalid
+ */
+export function createLocalClock(timeZone?: string): LocalClock {
+  const formatter = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  });
+
+  return (date) => {
+    const p = Object.fromEntries(formatter.formatToParts(date).map((x) => [x.type, x.value]));
+    return {
+      day: `${p.year}-${p.month}-${p.day}T00:00:00`,
+      minuteOfDay: Number(p.hour) * 60 + Number(p.minute),
+    };
+  };
+}

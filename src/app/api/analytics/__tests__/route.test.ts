@@ -888,6 +888,31 @@ describe('/api/analytics', () => {
       expect(weightInsight).toBeDefined();
     });
 
+    it("groups readings by the user's time zone", async () => {
+      // 9:10 PM on Jan 1 in Chicago, already Jan 2 in UTC
+      const timestamp = new Date('2024-01-02T03:10:00Z');
+      mockPrisma.action.findMany.mockResolvedValue([
+        { id: '1', type: ActionType.BLOOD_GLUCOSE, timestamp, bloodGlucose: 120 },
+        { id: '2', type: ActionType.HYDRATION, timestamp, hydrationAmount: 500 },
+      ]);
+
+      const response = await GET(
+        new Request(
+          'http://localhost/api/analytics?from=2024-01-01&to=2024-01-07&tz=America/Chicago',
+        ),
+      );
+      const data = await response.json();
+
+      expect(data.agp.slots[42]).toMatchObject({ label: '9pm', p50: 120 });
+      expect(data.dailyGlucoseSummary[0].date).toBe('2024-01-01T00:00:00');
+      expect(data.hydrationByDay[0].date).toBe('2024-01-01T00:00:00');
+    });
+
+    it('rejects an invalid time zone', async () => {
+      const response = await GET(new Request('http://localhost/api/analytics?tz=Nope/Nowhere'));
+      expect(response.status).toBe(400);
+    });
+
     it('returns null, not 0, for AGP slots without readings', async () => {
       mockPrisma.action.findMany.mockResolvedValue([
         {

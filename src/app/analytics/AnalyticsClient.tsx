@@ -187,7 +187,11 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
 
   useEffect(() => {
     let cancelled = false;
-    const params = new URLSearchParams({ from: dateRange.from, to: dateRange.to });
+    const params = new URLSearchParams({
+      from: dateRange.from,
+      to: dateRange.to,
+      tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
 
     fetch(`/api/analytics?${params.toString()}`, { cache: 'no-store' })
       .then(async (res) => {
@@ -1537,7 +1541,13 @@ function GlucosePatternsChart({ readings }: GlucosePatternsProps) {
             }}
             tick={{ fontSize: 10 }}
           />
-          <YAxis domain={[40, 360]} tick={{ fontSize: 10 }} tickCount={8} />
+          <YAxis
+            type="number"
+            dataKey="y"
+            domain={[40, 360]}
+            tick={{ fontSize: 10 }}
+            tickCount={8}
+          />
           <Tooltip
             formatter={(val) => [`${val} mg/dL`, 'Glucose']}
             labelFormatter={(x) => {

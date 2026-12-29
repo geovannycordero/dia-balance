@@ -43,7 +43,9 @@ test.describe('Analytics page', () => {
 
     const stats = page.locator('[data-testid="glucose-stats"]');
     await expect(stats.getByText('Average Glucose', { exact: true })).toBeVisible();
-    await expect(stats.getByText('Glucose Management Indicator (GMI)', { exact: true })).toBeVisible();
+    await expect(
+      stats.getByText('Glucose Management Indicator (GMI)', { exact: true }),
+    ).toBeVisible();
     await expect(stats.getByText('Glucose Variability (%CV)', { exact: true })).toBeVisible();
   });
 
@@ -60,6 +62,10 @@ test.describe('Analytics page', () => {
     await page.locator('[data-testid="glucose-patterns"]').waitFor({ timeout: 15_000 });
 
     await expect(page.locator('[data-testid="glucose-patterns"]')).toBeVisible();
+    // 14 days x 4 seeded readings
+    await expect(
+      page.locator('[data-testid="glucose-patterns"] .recharts-scatter-symbol'),
+    ).toHaveCount(56);
     await expect(page.getByText('Glucose Patterns')).toBeVisible();
   });
 
