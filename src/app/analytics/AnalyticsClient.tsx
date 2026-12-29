@@ -220,168 +220,11 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
     };
   }, [dateRange.from, dateRange.to, rangeKey]);
 
-  const csvBlob = useMemo(() => {
-    if (!data) return null;
-
-    const rows: string[] = [];
-    rows.push(
-      'type,timestamp,bloodGlucose,insulinUnits,insulinType,exerciseType,exerciseDuration,exerciseIntensity,sleepHours,sleepQuality,weightValue,weightUnit,hydrationAmount,bloodPressureSystolic,bloodPressureDiastolic',
-    );
-
-    data.bloodGlucose.forEach((r) => {
-      rows.push(
-        [
-          ActionType.BLOOD_GLUCOSE,
-          r.timestamp,
-          r.value,
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-        ].join(','),
-      );
-    });
-    data.insulin.forEach((r) => {
-      rows.push(
-        [
-          ActionType.INSULIN,
-          r.timestamp,
-          '',
-          r.units,
-          r.insulinType ?? '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-        ].join(','),
-      );
-    });
-    data.exercise.forEach((r) => {
-      rows.push(
-        [
-          ActionType.EXERCISE,
-          r.timestamp,
-          '',
-          '',
-          '',
-          r.type ?? '',
-          r.duration,
-          r.intensity ?? '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-        ].join(','),
-      );
-    });
-    data.sleep.forEach((r) => {
-      rows.push(
-        [
-          ActionType.SLEEP,
-          r.timestamp,
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          r.hours,
-          r.quality ?? '',
-          '',
-          '',
-          '',
-          '',
-          '',
-        ].join(','),
-      );
-    });
-    data.weightTrend.forEach((r) => {
-      rows.push(
-        [
-          ActionType.WEIGHT,
-          r.timestamp,
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          r.value,
-          r.unit ?? '',
-          '',
-          '',
-          '',
-        ].join(','),
-      );
-    });
-    data.hydration.forEach((r) => {
-      rows.push(
-        [
-          ActionType.HYDRATION,
-          r.timestamp,
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          r.amount,
-          '',
-          '',
-        ].join(','),
-      );
-    });
-    data.bloodPressure.forEach((r) => {
-      rows.push(
-        [
-          ActionType.BLOOD_PRESSURE,
-          r.timestamp,
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          r.systolic,
-          r.diastolic,
-        ].join(','),
-      );
-    });
-
-    return new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
-  }, [data]);
-
   const handleDownloadCsv = () => {
-    if (!csvBlob) return;
-    const url = URL.createObjectURL(csvBlob);
+    if (!data) return;
+    const url = URL.createObjectURL(
+      new Blob([buildCsv(data)], { type: 'text/csv;charset=utf-8;' }),
+    );
     const link = document.createElement('a');
     link.href = url;
     link.download = 'dia-balance-analytics.csv';
@@ -497,7 +340,7 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
                 <button
                   type="button"
                   onClick={handleDownloadCsv}
-                  disabled={!csvBlob}
+                  disabled={!data}
                   className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
                 >
                   CSV
@@ -640,7 +483,7 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
                         data-testid="insulin-vs-glucose"
                       >
                         <LineChart
-                          data={mergeSeriesForDualAxis(
+                          data={mergeByTime(
                             data.insulin.map((p) => ({
                               time: new Date(p.timestamp).toISOString(),
                               insulinUnits: p.units,
@@ -1062,7 +905,7 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
                       <AnalyticsCard title="Blood pressure vs glucose">
                         <ResponsiveContainer width="100%" height={220} data-testid="bp-vs-glucose">
                           <LineChart
-                            data={mergeSeriesForDualAxisBP(
+                            data={mergeByTime(
                               data.bloodPressure.map((p) => ({
                                 time: new Date(p.timestamp).toISOString(),
                                 systolic: p.systolic,
@@ -1647,70 +1490,86 @@ function GlucosePatternsChart({ readings }: GlucosePatternsProps) {
 
 // ─── Shared helpers ─────────────────────────────────────────────────────────
 
-type DualSeriesPoint = {
-  time: string;
-  label: string;
-  insulinUnits?: number;
-  glucose?: number;
-};
-
-function mergeSeriesForDualAxis(
-  insulin: { time: string; insulinUnits: number }[],
-  glucose: { time: string; glucose: number }[],
-): DualSeriesPoint[] {
-  const byTime = new Map<string, DualSeriesPoint>();
-
-  insulin.forEach((p) => {
-    const label = formatDateTime(p.time);
-    byTime.set(p.time, { time: p.time, label, insulinUnits: p.insulinUnits });
-  });
-
-  glucose.forEach((p) => {
-    const label = formatDateTime(p.time);
-    const existing = byTime.get(p.time);
-    if (existing) {
-      existing.glucose = p.glucose;
-    } else {
-      byTime.set(p.time, { time: p.time, label, glucose: p.glucose });
-    }
-  });
-
-  return Array.from(byTime.values()).sort(
-    (a, b) => new Date(a.time).getTime() - new Date(b.time).getTime(),
-  );
+/** Combines series into one chart row per timestamp. Times must be ISO strings, so they sort as text. */
+function mergeByTime(...series: { time: string }[][]) {
+  const byTime = new Map<string, { time: string; label: string }>();
+  for (const p of series.flat()) {
+    byTime.set(p.time, { label: formatDateTime(p.time), ...byTime.get(p.time), ...p });
+  }
+  return [...byTime.values()].sort((a, b) => a.time.localeCompare(b.time));
 }
 
-type DualSeriesPointBP = {
-  time: string;
-  label: string;
-  systolic: number | null;
-  glucose: number | null;
-};
+const CSV_COLUMNS = [
+  'type',
+  'timestamp',
+  'bloodGlucose',
+  'insulinUnits',
+  'insulinType',
+  'exerciseType',
+  'exerciseDuration',
+  'exerciseIntensity',
+  'sleepHours',
+  'sleepQuality',
+  'weightValue',
+  'weightUnit',
+  'hydrationAmount',
+  'bloodPressureSystolic',
+  'bloodPressureDiastolic',
+] as const;
 
-function mergeSeriesForDualAxisBP(
-  bp: { time: string; systolic: number }[],
-  glucose: { time: string; glucose: number }[],
-): DualSeriesPointBP[] {
-  const byTime = new Map<string, DualSeriesPointBP>();
+type CsvData = Pick<
+  AnalyticsResponse,
+  'bloodGlucose' | 'insulin' | 'exercise' | 'sleep' | 'weightTrend' | 'hydration' | 'bloodPressure'
+>;
 
-  bp.forEach((p) => {
-    const label = formatDateTime(p.time);
-    byTime.set(p.time, { time: p.time, label, systolic: p.systolic, glucose: null });
-  });
+export function buildCsv(data: CsvData): string {
+  const rows: Partial<Record<(typeof CSV_COLUMNS)[number], string | number | null>>[] = [
+    ...data.bloodGlucose.map((r) => ({
+      type: ActionType.BLOOD_GLUCOSE,
+      timestamp: r.timestamp,
+      bloodGlucose: r.value,
+    })),
+    ...data.insulin.map((r) => ({
+      type: ActionType.INSULIN,
+      timestamp: r.timestamp,
+      insulinUnits: r.units,
+      insulinType: r.insulinType,
+    })),
+    ...data.exercise.map((r) => ({
+      type: ActionType.EXERCISE,
+      timestamp: r.timestamp,
+      exerciseType: r.type,
+      exerciseDuration: r.duration,
+      exerciseIntensity: r.intensity,
+    })),
+    ...data.sleep.map((r) => ({
+      type: ActionType.SLEEP,
+      timestamp: r.timestamp,
+      sleepHours: r.hours,
+      sleepQuality: r.quality,
+    })),
+    ...data.weightTrend.map((r) => ({
+      type: ActionType.WEIGHT,
+      timestamp: r.timestamp,
+      weightValue: r.value,
+      weightUnit: r.unit,
+    })),
+    ...data.hydration.map((r) => ({
+      type: ActionType.HYDRATION,
+      timestamp: r.timestamp,
+      hydrationAmount: r.amount,
+    })),
+    ...data.bloodPressure.map((r) => ({
+      type: ActionType.BLOOD_PRESSURE,
+      timestamp: r.timestamp,
+      bloodPressureSystolic: r.systolic,
+      bloodPressureDiastolic: r.diastolic,
+    })),
+  ];
 
-  glucose.forEach((p) => {
-    const label = formatDateTime(p.time);
-    const existing = byTime.get(p.time);
-    if (existing) {
-      existing.glucose = p.glucose;
-    } else {
-      byTime.set(p.time, { time: p.time, label, systolic: null, glucose: p.glucose });
-    }
-  });
-
-  return Array.from(byTime.values()).sort(
-    (a, b) => new Date(a.time).getTime() - new Date(b.time).getTime(),
-  );
+  return [CSV_COLUMNS, ...rows.map((row) => CSV_COLUMNS.map((column) => row[column] ?? ''))]
+    .map((cells) => cells.join(','))
+    .join('\n');
 }
 
 export function buildInsulinCarbScatterData(
