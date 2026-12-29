@@ -27,6 +27,11 @@ select {
   }
 }
 
+/* Don't scroll the page behind an open menu */
+body:has(dialog:modal) {
+  overflow: hidden;
+}
+
 body {
   background: var(--background);
   color: var(--foreground);
