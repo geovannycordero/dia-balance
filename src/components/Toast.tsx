@@ -9,7 +9,6 @@ export type Toast = {
   id: string;
   message: string;
   type: ToastType;
-  duration?: number;
 };
 
 type ToastProps = {
@@ -19,13 +18,12 @@ type ToastProps = {
 
 export function Toast({ toast, onRemove }: ToastProps) {
   useEffect(() => {
-    const duration = toast.duration ?? 3000;
     const timer = setTimeout(() => {
       onRemove(toast.id);
-    }, duration);
+    }, 3000);
 
     return () => clearTimeout(timer);
-  }, [toast.id, toast.duration, onRemove]);
+  }, [toast.id, onRemove]);
 
   const icons = {
     success: <CheckCircle className="h-4 w-4" />,

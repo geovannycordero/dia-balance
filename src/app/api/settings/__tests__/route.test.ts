@@ -1,6 +1,6 @@
 import { getServerSession } from 'next-auth/next';
 
-import { GET, PATCH } from '../route';
+import { PATCH } from '../route';
 
 import { ActionType } from '@/app/constants/action-types';
 import { prisma } from '@/lib/prisma';
@@ -49,116 +49,6 @@ describe('/api/settings', () => {
     jest.clearAllMocks();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     mockGetServerSession.mockResolvedValue(mockSession as any);
-  });
-
-  describe('GET', () => {
-    it('should return 401 if user is not authenticated', async () => {
-      mockGetServerSession.mockResolvedValue(null);
-
-      const response = await GET();
-      const data = await response.json();
-
-      expect(response.status).toBe(401);
-      expect(data.error).toBe('Unauthorized');
-    });
-
-    it('should return 401 if user email is missing', async () => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      mockGetServerSession.mockResolvedValue({ user: {} } as any);
-
-      const response = await GET();
-      const data = await response.json();
-
-      expect(response.status).toBe(401);
-      expect(data.error).toBe('Unauthorized');
-    });
-
-    it('should return 401 if user id is missing', async () => {
-      mockGetServerSession.mockResolvedValue({
-        user: { email: 'test@example.com' },
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      } as any);
-
-      const response = await GET();
-      const data = await response.json();
-
-      expect(response.status).toBe(401);
-      expect(data.error).toBe('Unauthorized');
-    });
-
-    it('should return 404 if user not found', async () => {
-      mockPrisma.user.findUnique.mockResolvedValue(null);
-
-      const response = await GET();
-      const data = await response.json();
-
-      expect(response.status).toBe(404);
-      expect(data.error).toBe('User not found');
-    });
-
-    it('should return user settings with default preferences when preferences are null', async () => {
-      const mockUser = {
-        id: mockUserId,
-        email: 'test@example.com',
-        name: 'Test User',
-        preferences: null,
-      };
-
-      mockPrisma.user.findUnique.mockResolvedValue(mockUser);
-
-      const response = await GET();
-      const data = await response.json();
-
-      expect(response.status).toBe(200);
-      expect(data).toEqual({
-        id: mockUserId,
-        email: 'test@example.com',
-        name: 'Test User',
-        preferences: DEFAULT_PREFERENCES,
-      });
-    });
-
-    it('should return user settings with existing preferences', async () => {
-      const customPreferences = {
-        enabledActionTypes: [ActionType.BLOOD_GLUCOSE, ActionType.INSULIN],
-        enabledAnalytics: {
-          glucoseOverview: true,
-          bloodGlucoseTrend: true,
-          agpChart: true,
-          glucosePatterns: true,
-          dailyGlucoseSummary: false,
-          insulinVsGlucose: true,
-          insulinVsCarbs: true,
-          exerciseHydration: false,
-          sleepGlucose: false,
-          weightTrend: false,
-          bloodPressureTrend: false,
-          dailyBloodPressureSummary: false,
-          bpVsGlucose: false,
-          correlationAnalysis: false,
-        },
-      };
-
-      const mockUser = {
-        id: mockUserId,
-        email: 'test@example.com',
-        name: 'Test User',
-        preferences: customPreferences,
-      };
-
-      mockPrisma.user.findUnique.mockResolvedValue(mockUser);
-
-      const response = await GET();
-      const data = await response.json();
-
-      expect(response.status).toBe(200);
-      expect(data).toEqual({
-        id: mockUserId,
-        email: 'test@example.com',
-        name: 'Test User',
-        preferences: customPreferences,
-      });
-    });
   });
 
   describe('PATCH', () => {

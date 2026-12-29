@@ -47,27 +47,6 @@ updates:
       - dependency-name: 'next-auth'
         update-types: ['version-update:semver-major']
 
-  # Enable version updates for Docker dependencies
-  - package-ecosystem: 'docker'
-    directory: '/'
-    schedule:
-      interval: 'weekly'
-      day: 'monday'
-      time: '09:00'
-      timezone: 'America/Costa_Rica'
-    open-pull-requests-limit: 5
-    reviewers:
-      - 'geovannycordero'
-    assignees:
-      - 'geovannycordero'
-    commit-message:
-      prefix: 'chore'
-      prefix-development: 'chore'
-      include: 'scope'
-    labels:
-      - 'dependencies'
-      - 'docker'
-
   # Enable version updates for GitHub Actions
   - package-ecosystem: 'github-actions'
     directory: '/'
