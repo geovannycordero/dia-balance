@@ -29,8 +29,10 @@ const ACTION_TYPE_LABELS: Record<ActionType, string> = {
   [ActionType.BLOOD_PRESSURE]: 'Blood Pressure',
 };
 
-const ANALYTICS_LABELS = {
-  bloodGlucoseTrend: 'Blood Glucose Trend',
+const ANALYTICS_LABELS: Record<keyof UserPreferences['enabledAnalytics'], string> = {
+  glucoseOverview: 'Glucose Overview',
+  agpChart: 'Ambulatory Glucose Profile (AGP)',
+  glucosePatterns: 'Glucose Patterns',
   dailyGlucoseSummary: 'Daily Glucose Summary',
   insulinVsGlucose: 'Insulin vs Glucose',
   insulinVsCarbs: 'Insulin vs Carbs',
@@ -41,7 +43,7 @@ const ANALYTICS_LABELS = {
   dailyBloodPressureSummary: 'Daily Blood Pressure Summary',
   bpVsGlucose: 'Blood Pressure vs Glucose',
   correlationAnalysis: 'Correlation Analysis',
-} as const;
+};
 
 export function SettingsClient({
   initialName,

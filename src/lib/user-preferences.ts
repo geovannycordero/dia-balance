@@ -2,21 +2,22 @@ import { z } from 'zod';
 
 import { ACTION_TYPE_VALUES, ActionType } from '@/app/constants/action-types';
 
+const shown = z.boolean().default(true);
+
 export const EnabledAnalyticsSchema = z.object({
-  glucoseOverview: z.boolean().default(true),
-  bloodGlucoseTrend: z.boolean(),
-  agpChart: z.boolean().default(true),
-  glucosePatterns: z.boolean().default(true),
-  dailyGlucoseSummary: z.boolean(),
-  insulinVsGlucose: z.boolean(),
-  insulinVsCarbs: z.boolean().default(true),
-  exerciseHydration: z.boolean(),
-  sleepGlucose: z.boolean(),
-  weightTrend: z.boolean(),
-  bloodPressureTrend: z.boolean(),
-  dailyBloodPressureSummary: z.boolean(),
-  bpVsGlucose: z.boolean(),
-  correlationAnalysis: z.boolean(),
+  glucoseOverview: shown,
+  agpChart: shown,
+  glucosePatterns: shown,
+  dailyGlucoseSummary: shown,
+  insulinVsGlucose: shown,
+  insulinVsCarbs: shown,
+  exerciseHydration: shown,
+  sleepGlucose: shown,
+  weightTrend: shown,
+  bloodPressureTrend: shown,
+  dailyBloodPressureSummary: shown,
+  bpVsGlucose: shown,
+  correlationAnalysis: shown,
 });
 
 const ActionTypeEnumSchema = z.enum(ACTION_TYPE_VALUES);
@@ -37,22 +38,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
     ActionType.MEDICATION,
     ActionType.BLOOD_PRESSURE,
   ],
-  enabledAnalytics: {
-    glucoseOverview: true,
-    bloodGlucoseTrend: true,
-    agpChart: true,
-    glucosePatterns: true,
-    dailyGlucoseSummary: true,
-    insulinVsGlucose: true,
-    insulinVsCarbs: true,
-    exerciseHydration: true,
-    sleepGlucose: true,
-    weightTrend: true,
-    bloodPressureTrend: true,
-    dailyBloodPressureSummary: true,
-    bpVsGlucose: true,
-    correlationAnalysis: true,
-  },
+  enabledAnalytics: EnabledAnalyticsSchema.parse({}),
 };
 
 export function getUserPreferences(user: { preferences: unknown }): UserPreferences {

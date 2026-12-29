@@ -40,4 +40,20 @@ describe('getUserPreferences', () => {
 
     expect(getUserPreferences({ preferences: valid })).toEqual(valid);
   });
+
+  it('keeps choices saved before the Blood Glucose Trend preference was removed', () => {
+    const preferences = {
+      enabledActionTypes: [ACTION_TYPE_VALUES[0]],
+      enabledAnalytics: {
+        ...DEFAULT_PREFERENCES.enabledAnalytics,
+        bloodGlucoseTrend: true,
+        weightTrend: false,
+      },
+    };
+
+    expect(getUserPreferences({ preferences })).toEqual({
+      enabledActionTypes: [ACTION_TYPE_VALUES[0]],
+      enabledAnalytics: { ...DEFAULT_PREFERENCES.enabledAnalytics, weightTrend: false },
+    });
+  });
 });
