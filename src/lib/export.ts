@@ -4,6 +4,8 @@ import autoTable from 'jspdf-autotable';
 import { describeCorrelation } from './correlation';
 import { formatDate, formatDateTime } from './date-utils';
 
+import type { ChartImage } from './svg-to-png';
+
 type JsPDFWithAutoTable = jsPDF & {
   lastAutoTable: {
     finalY: number;
@@ -47,6 +49,7 @@ type AnalyticsData = {
   bpGlucoseCorrelation: { coefficient: number; strength: string; direction: string } | null;
   timeInRanges?: { veryLow: ZoneStat; low: ZoneStat; target: ZoneStat; high: ZoneStat; veryHigh: ZoneStat } | null;
   glucoseStats?: { averageGlucose: number; gmi: number; glucoseVariability: number; daysOfData: number } | null;
+  agp?: { hourlyAverages: { label: string; avg: number | null }[] } | null;
   insights: string[];
 };
 
@@ -57,7 +60,7 @@ function fmtTime(minutes: number): string {
   return m === 0 ? `${h}h` : `${h}h ${m}min`;
 }
 
-export function exportToPDF(data: AnalyticsData, agpChartImage?: string): void {
+export function exportToPDF(data: AnalyticsData, agpChart?: ChartImage): void {
   const doc = new jsPDF() as JsPDFWithAutoTable;
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
@@ -73,9 +76,9 @@ export function exportToPDF(data: AnalyticsData, agpChartImage?: string): void {
     addTimeInRangesPage(doc, data.timeInRanges, margin, pageWidth);
 
     // ── Page 3: AGP chart image (if captured) ────────────────────────────────
-    if (agpChartImage) {
+    if (agpChart) {
       doc.addPage();
-      addAGPPage(doc, agpChartImage, margin, pageWidth);
+      addAGPPage(doc, agpChart, data.agp?.hourlyAverages ?? [], margin, pageWidth);
     }
 
     // Start existing content on a new page
@@ -463,7 +466,8 @@ function addTimeInRangesPage(
 
 function addAGPPage(
   doc: JsPDFWithAutoTable,
-  imageDataUrl: string,
+  chart: ChartImage,
+  hourlyAverages: { label: string; avg: number | null }[],
   margin: number,
   pageWidth: number,
 ): void {
@@ -493,7 +497,35 @@ function addAGPPage(
   doc.setTextColor(0, 0, 0);
   yPos += 14;
 
+  autoTable(doc, {
+    startY: yPos,
+    head: [hourlyAverages.map((h) => h.label)],
+    body: [hourlyAverages.map((h) => (h.avg === null ? '—' : String(h.avg)))],
+    theme: 'plain',
+    styles: { halign: 'center', fontSize: 8 },
+    headStyles: { fontStyle: 'normal', textColor: [100, 100, 100] },
+    bodyStyles: { fontStyle: 'bold' },
+    margin: { left: margin, right: margin },
+  });
+  yPos = doc.lastAutoTable.finalY + 4;
+
   const imgW = pageWidth - margin * 2;
-  const imgH = 90;
-  doc.addImage(imageDataUrl, 'PNG', margin, yPos, imgW, imgH);
+  const imgH = imgW / chart.aspectRatio;
+  doc.addImage(chart.dataUrl, 'PNG', margin, yPos, imgW, imgH, undefined, 'FAST');
+  yPos += imgH + 6;
+
+  // Same colors as the chart, with its transparency already blended onto white
+  const legend: { label: string; rgb: [number, number, number] }[] = [
+    { label: 'Median (50%)', rgb: [29, 78, 216] },
+    { label: '25th–75th percentile', rgb: [177, 205, 252] },
+    { label: '5th–95th percentile', rgb: [233, 243, 255] },
+    { label: 'Target range', rgb: [22, 163, 74] },
+  ];
+  doc.setFontSize(9);
+  legend.forEach(({ label, rgb }, i) => {
+    const x = margin + (i * imgW) / legend.length;
+    doc.setFillColor(...rgb);
+    doc.rect(x, yPos - 2.5, 5, 3, 'F');
+    doc.text(label, x + 7, yPos);
+  });
 }

@@ -1,3 +1,5 @@
+import { readFile } from 'fs/promises';
+
 import { test, expect } from '@playwright/test';
 
 test.describe('Analytics page', () => {
@@ -122,5 +124,18 @@ test.describe('Analytics page', () => {
 
     const pdfBtn = page.getByRole('button', { name: 'PDF' });
     await expect(pdfBtn).toBeEnabled();
+  });
+
+  test('PDF contains the AGP chart', async ({ page }) => {
+    await page.selectOption('select', '14d');
+    await page.getByTestId('agp-chart').locator('svg').waitFor({ timeout: 15_000 });
+
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'PDF' }).click(),
+    ]);
+    const pdf = await readFile(await download.path(), 'latin1');
+    expect(pdf.includes('AMBULATORY GLUCOSE PROFILE')).toBe(true);
+    expect(pdf.includes('/Subtype /Image')).toBe(true);
   });
 });
