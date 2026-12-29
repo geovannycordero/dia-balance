@@ -1,6 +1,5 @@
 'use client';
 
-import html2canvas from 'html2canvas';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Line,
@@ -25,6 +24,7 @@ import type { UserPreferences } from '@/lib/user-preferences';
 import { ActionType } from '@/app/constants/action-types';
 import { RangePreset } from '@/app/constants/range-presets';
 import { Navigation } from '@/components/Navigation';
+import { useToast } from '@/components/ToastProvider';
 import { describeCorrelation } from '@/lib/correlation';
 import {
   formatDate,
@@ -33,6 +33,7 @@ import {
   localDateToUTCISOEndOfDay,
 } from '@/lib/date-utils';
 import { exportToPDF } from '@/lib/export';
+import { svgToPng } from '@/lib/svg-to-png';
 
 type ZoneStat = { pct: number; timeMinutes: number };
 
@@ -133,6 +134,7 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
   const [data, setData] = useState<AnalyticsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const agpRef = useRef<HTMLDivElement>(null);
+  const { addToast } = useToast();
 
   const dateRange = useMemo(() => {
     if (from && to) {
@@ -234,16 +236,15 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
 
   const handleExportPDF = async () => {
     if (!data) return;
-    let agpImage: string | undefined;
-    if (agpRef.current) {
-      try {
-        const canvas = await html2canvas(agpRef.current, { scale: 2, useCORS: true });
-        agpImage = canvas.toDataURL('image/png');
-      } catch {
-        // proceed without chart image
-      }
-    }
-    exportToPDF(data, agpImage);
+    const svg = agpRef.current?.querySelector('svg');
+    const agpChart = svg
+      ? await svgToPng(svg).catch((error) => {
+          console.error('Failed to draw the AGP chart:', error);
+          addToast('PDF exported without the AGP chart', 'error');
+          return undefined;
+        })
+      : undefined;
+    exportToPDF(data, agpChart);
   };
 
   const presetLabel = useMemo(() => {

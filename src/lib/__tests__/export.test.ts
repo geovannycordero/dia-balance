@@ -243,3 +243,57 @@ describe('exportToPDF — insulin table', () => {
     expect(body[0][3]).toBe('-');
   });
 });
+
+describe('exportToPDF — AGP page', () => {
+  const zone = { pct: 20, timeMinutes: 288 };
+  const glucoseData = {
+    ...baseData,
+    bloodGlucose: [{ timestamp: '2024-01-01T10:00:00Z', value: 120 }],
+    timeInRanges: { veryLow: zone, low: zone, target: zone, high: zone, veryHigh: zone },
+    glucoseStats: { averageGlucose: 120, gmi: 6.2, glucoseVariability: 20, daysOfData: 1 },
+    agp: {
+      hourlyAverages: [
+        { label: '12am', avg: 110 },
+        { label: '2am', avg: null },
+      ],
+    },
+  };
+  const chart = { dataUrl: 'data:image/png;base64,AAAA', aspectRatio: 2 };
+  const drawnText = () => mockText.mock.calls.map(([text]) => text);
+
+  it('keeps the chart proportions', () => {
+    exportToPDF(glucoseData, chart);
+
+    // Page width 210 minus two margins of 14
+    const [dataUrl, , , , width, height] = mockAddImage.mock.calls[0];
+    expect(dataUrl).toBe(chart.dataUrl);
+    expect(width).toBe(182);
+    expect(height).toBe(91);
+  });
+
+  it('lists the averages, with a dash where there are no readings', () => {
+    exportToPDF(glucoseData, chart);
+
+    expect(getAutoTableCallForHead(['12am', '2am'])?.body).toEqual([['110', '—']]);
+  });
+
+  it('explains the chart in a legend', () => {
+    exportToPDF(glucoseData, chart);
+
+    expect(drawnText()).toEqual(
+      expect.arrayContaining([
+        'Median (50%)',
+        '25th–75th percentile',
+        '5th–95th percentile',
+        'Target range',
+      ]),
+    );
+  });
+
+  it('saves the rest of the report when there is no chart', () => {
+    exportToPDF(glucoseData);
+
+    expect(drawnText()).not.toContain('AMBULATORY GLUCOSE PROFILE (AGP)');
+    expect(mockSave).toHaveBeenCalledTimes(1);
+  });
+});
