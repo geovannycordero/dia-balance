@@ -176,7 +176,7 @@ export async function GET(req: Request) {
 
   const bpGlucoseCorrelation = calculateBPCorrelation(bloodPressure, bloodGlucose);
   const insulinCarbPairs = matchInsulinToCarbs(insulin, food);
-  const insulinCarbCorrelation = calculateInsulinCarbCorrelation(insulinCarbPairs);
+  const insulinCarbCorrelation = correlate(insulinCarbPairs.map((p) => [p.units, p.carbs]));
 
   const timeInRanges = computeTimeInRanges(bloodGlucose);
   const glucoseStats = computeGlucoseStats(bloodGlucose, clock);
@@ -366,52 +366,36 @@ function calculateBPCorrelation(
     }
   });
 
-  if (matchedPairs.length < 3) {
-    // Need at least 3 pairs for meaningful correlation
-    return null;
-  }
+  return correlate(matchedPairs.map((p) => [p.bp, p.glucose]));
+}
 
-  // Calculate Pearson correlation coefficient
-  const n = matchedPairs.length;
-  const bpValues = matchedPairs.map((p) => p.bp);
-  const glucoseValues = matchedPairs.map((p) => p.glucose);
+/** Pearson correlation. Returns null below 3 pairs, which is too few to mean anything. */
+function correlate(
+  pairs: [number, number][],
+): { coefficient: number; strength: string; direction: string } | null {
+  const n = pairs.length;
+  if (n < 3) return null;
 
-  const bpMean = bpValues.reduce((sum, val) => sum + val, 0) / n;
-  const glucoseMean = glucoseValues.reduce((sum, val) => sum + val, 0) / n;
+  const xMean = pairs.reduce((sum, [x]) => sum + x, 0) / n;
+  const yMean = pairs.reduce((sum, [, y]) => sum + y, 0) / n;
 
   let numerator = 0;
-  let bpVariance = 0;
-  let glucoseVariance = 0;
-
-  for (let i = 0; i < n; i++) {
-    const bpDiff = bpValues[i] - bpMean;
-    const glucoseDiff = glucoseValues[i] - glucoseMean;
-    numerator += bpDiff * glucoseDiff;
-    bpVariance += bpDiff * bpDiff;
-    glucoseVariance += glucoseDiff * glucoseDiff;
+  let xVariance = 0;
+  let yVariance = 0;
+  for (const [x, y] of pairs) {
+    numerator += (x - xMean) * (y - yMean);
+    xVariance += (x - xMean) ** 2;
+    yVariance += (y - yMean) ** 2;
   }
 
-  const denominator = Math.sqrt(bpVariance * glucoseVariance);
+  const denominator = Math.sqrt(xVariance * yVariance);
   const coefficient = denominator === 0 ? 0 : numerator / denominator;
-
-  // Determine strength
-  const absCoeff = Math.abs(coefficient);
-  let strength: string;
-  if (absCoeff >= 0.7) {
-    strength = 'strong';
-  } else if (absCoeff >= 0.4) {
-    strength = 'moderate';
-  } else {
-    strength = 'weak';
-  }
-
-  // Determine direction
-  const direction = coefficient >= 0 ? 'positive' : 'negative';
+  const size = Math.abs(coefficient);
 
   return {
-    coefficient: Math.round(coefficient * 100) / 100, // Round to 2 decimal places
-    strength,
-    direction,
+    coefficient: Math.round(coefficient * 100) / 100,
+    strength: size >= 0.7 ? 'strong' : size >= 0.4 ? 'moderate' : 'weak',
+    direction: coefficient >= 0 ? 'positive' : 'negative',
   };
 }
 
@@ -461,55 +445,6 @@ function matchInsulinToCarbs(
   });
 
   return pairs;
-}
-
-function calculateInsulinCarbCorrelation(
-  pairs: { units: number; carbs: number }[],
-): { coefficient: number; strength: string; direction: string } | null {
-  if (pairs.length < 3) {
-    // Need at least 3 pairs for meaningful correlation
-    return null;
-  }
-
-  const n = pairs.length;
-  const unitsValues = pairs.map((p) => p.units);
-  const carbsValues = pairs.map((p) => p.carbs);
-
-  const unitsMean = unitsValues.reduce((sum, val) => sum + val, 0) / n;
-  const carbsMean = carbsValues.reduce((sum, val) => sum + val, 0) / n;
-
-  let numerator = 0;
-  let unitsVariance = 0;
-  let carbsVariance = 0;
-
-  for (let i = 0; i < n; i++) {
-    const unitsDiff = unitsValues[i] - unitsMean;
-    const carbsDiff = carbsValues[i] - carbsMean;
-    numerator += unitsDiff * carbsDiff;
-    unitsVariance += unitsDiff * unitsDiff;
-    carbsVariance += carbsDiff * carbsDiff;
-  }
-
-  const denominator = Math.sqrt(unitsVariance * carbsVariance);
-  const coefficient = denominator === 0 ? 0 : numerator / denominator;
-
-  const absCoeff = Math.abs(coefficient);
-  let strength: string;
-  if (absCoeff >= 0.7) {
-    strength = 'strong';
-  } else if (absCoeff >= 0.4) {
-    strength = 'moderate';
-  } else {
-    strength = 'weak';
-  }
-
-  const direction = coefficient >= 0 ? 'positive' : 'negative';
-
-  return {
-    coefficient: Math.round(coefficient * 100) / 100,
-    strength,
-    direction,
-  };
 }
 
 type ZoneStat = { pct: number; timeMinutes: number };
