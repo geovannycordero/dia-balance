@@ -634,7 +634,11 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
                 >
                   {userPreferences.enabledAnalytics.insulinVsGlucose && (
                     <AnalyticsCard title="Insulin vs glucose">
-                      <ResponsiveContainer width="100%" height={220}>
+                      <ResponsiveContainer
+                        width="100%"
+                        height={220}
+                        data-testid="insulin-vs-glucose"
+                      >
                         <LineChart
                           data={mergeSeriesForDualAxis(
                             data.insulin.map((p) => ({
@@ -673,7 +677,9 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
                             name="Glucose (mg/dL)"
                             stroke="#38bdf8"
                             strokeWidth={2}
-                            dot={false}
+                            // Doses add points without a glucose value; don't let them break the line
+                            connectNulls
+                            dot={{ r: 2, fill: '#38bdf8' }}
                           />
                           <Line
                             yAxisId="right"
@@ -681,8 +687,10 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
                             dataKey="insulinUnits"
                             name="Insulin (units)"
                             stroke="#a855f7"
-                            strokeWidth={2}
-                            dot={false}
+                            // Doses are separate events, so draw dots with no line between them
+                            strokeWidth={0}
+                            dot={{ r: 3, fill: '#a855f7' }}
+                            legendType="circle"
                           />
                         </LineChart>
                       </ResponsiveContainer>
