@@ -99,6 +99,15 @@ async function main() {
       sleepQuality: 4,
     });
 
+    // Blood pressure, 15 min after the fasting glucose reading
+    actions.push({
+      userId: user.id,
+      type: 'BLOOD_PRESSURE',
+      timestamp: makeDate(day, 6, 15),
+      bloodPressureSystolic: 118 + (day % 5) * 3,
+      bloodPressureDiastolic: 76 + (day % 3) * 2,
+    });
+
     // Exercise every other day
     if (day % 2 === 0) {
       actions.push({

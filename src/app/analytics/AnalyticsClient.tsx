@@ -1060,7 +1060,7 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
                   >
                     {userPreferences.enabledAnalytics.bpVsGlucose && (
                       <AnalyticsCard title="Blood pressure vs glucose">
-                        <ResponsiveContainer width="100%" height={220}>
+                        <ResponsiveContainer width="100%" height={220} data-testid="bp-vs-glucose">
                           <LineChart
                             data={mergeSeriesForDualAxisBP(
                               data.bloodPressure.map((p) => ({
@@ -1099,7 +1099,9 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
                               name="Systolic BP (mm Hg)"
                               stroke="#ef4444"
                               strokeWidth={2}
-                              dot={false}
+                              // The two series rarely share a timestamp; don't let one break the other's line
+                              connectNulls
+                              dot={{ r: 2, fill: '#ef4444' }}
                             />
                             <Line
                               yAxisId="right"
@@ -1108,7 +1110,8 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
                               name="Glucose (mg/dL)"
                               stroke="#38bdf8"
                               strokeWidth={2}
-                              dot={false}
+                              connectNulls
+                              dot={{ r: 2, fill: '#38bdf8' }}
                             />
                           </LineChart>
                         </ResponsiveContainer>

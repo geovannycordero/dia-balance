@@ -78,6 +78,14 @@ test.describe('Analytics page', () => {
     );
   });
 
+  test('blood pressure vs glucose chart draws every reading', async ({ page }) => {
+    await page.selectOption('select', '14d');
+    // 14 seeded blood pressure readings + 14 days x 4 glucose readings
+    await expect(page.getByTestId('bp-vs-glucose').locator('.recharts-line-dot')).toHaveCount(70, {
+      timeout: 15_000,
+    });
+  });
+
   test('insulin vs carbs section is visible', async ({ page }) => {
     await page.selectOption('select', '14d');
     await page.locator('[data-testid="insulin-vs-carbs"]').waitFor({ timeout: 15_000 });
