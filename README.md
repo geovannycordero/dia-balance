@@ -2,6 +2,8 @@
 
 **Track. Analyze. Understand.** Your complete diabetes management toolkit in one app.
 
+**Live site:** https://dia-balance.app
+
 Dia Balance is a mobile-first, responsive web application designed to help individuals manage their diabetes by tracking health metrics, medications, food intake, exercise, sleep, and other relevant factors. The application provides comprehensive analytics and insights to help users understand patterns and make informed decisions about their health.
 
 ## Table of Contents
@@ -13,9 +15,8 @@ Dia Balance is a mobile-first, responsive web application designed to help indiv
 - [Configuration](#configuration)
 - [Development](#development)
 - [Database Setup](#database-setup)
-- [Deployment](#deployment)
-- [Project Structure](#project-structure)
 - [Scripts](#scripts)
+- [Deployment](#deployment)
 - [Contributing](#contributing)
 - [License](#license)
 
@@ -26,7 +27,8 @@ Dia Balance is a mobile-first, responsive web application designed to help indiv
 - Email-based authentication with one-time code verification
 - Secure session management using NextAuth.js
 - Self-service access requests, approved by an admin at `/admin`
-- Protected routes with middleware
+- Protected routes, enforced in `src/proxy.ts`
+- Account deletion from Settings, including all records and photos
 
 ### 📊 Dashboard
 
@@ -35,19 +37,21 @@ Dia Balance is a mobile-first, responsive web application designed to help indiv
   - **Blood Glucose**: Readings with context (fasting, pre-meal, post-meal, bedtime)
   - **Insulin**: Dosage tracking with type and units
   - **Medication**: Name, dosage, and timing
-  - **Food**: Meal descriptions and timing
+  - **Food**: Meal descriptions, carbs, timing and an optional photo
   - **Exercise**: Type, duration, and intensity tracking
   - **Sleep**: Hours and quality rating
   - **Symptoms**: Description and severity tracking
   - **Weight**: Value and unit tracking
   - **Hydration**: Amount tracking
+  - **Blood Pressure**: Systolic and diastolic readings
 - **Recent Actions Feed**: Chronological list of all logged actions with edit/delete capabilities
 - **Offline Support**: Queue actions when offline, sync automatically when connection is restored
 
 ### 📈 Analytics & Insights
 
 - **Interactive Visualizations**:
-  - Blood glucose trends over time
+  - Blood glucose trends over time, time in range and daily glucose profile
+  - Blood pressure trends
   - Insulin vs. glucose correlations
   - Exercise impact analysis
   - Sleep quality trends
@@ -55,7 +59,7 @@ Dia Balance is a mobile-first, responsive web application designed to help indiv
   - Hydration daily/weekly totals
 - **Date Range Filtering**: Custom date ranges and preset options (today, yesterday, last 7/14/30 days)
 - **Summaries**: Averages, changes and correlations calculated from logged data
-- **Data Export**: Download filtered data as PDF reports
+- **Data Export**: Download filtered data as a PDF report or CSV file
 
 ### 🎨 User Experience
 
@@ -68,51 +72,18 @@ Dia Balance is a mobile-first, responsive web application designed to help indiv
 
 ## Tech Stack
 
-### Core Framework
+Exact versions are in [`package.json`](package.json).
 
-- **[Next.js 16.0.7](https://nextjs.org/)** - React framework with App Router
-- **[React 19.2.0](https://react.dev/)** - UI library
-- **[TypeScript 5](https://www.typescriptlang.org/)** - Type-safe JavaScript
-
-### Styling
-
-- **[Tailwind CSS 4](https://tailwindcss.com/)** - Utility-first CSS framework
-- **[Lucide React](https://lucide.dev/)** - Icon library
-- **[Geist Font](https://vercel.com/font)** - Optimized font family
-
-### Backend & Database
-
-- **[Prisma 7.1.0](https://www.prisma.io/)** - Next-generation ORM
-- **[PostgreSQL](https://www.postgresql.org/)** - Relational database (via Docker)
-- **[@prisma/adapter-pg](https://www.prisma.io/docs/concepts/components/prisma-client/connection-pooling)** - PostgreSQL adapter for connection pooling
-
-### Authentication
-
-- **[NextAuth.js 4.24.13](https://next-auth.js.org/)** - Authentication framework
-- **[@next-auth/prisma-adapter](https://next-auth.js.org/v4/adapters/prisma)** - Prisma adapter for NextAuth
-
-### Data Visualization
-
-- **[Recharts 3.5.1](https://recharts.org/)** - Composable charting library
-
-### Utilities
-
-- **[Zod 4.1.13](https://zod.dev/)** - Schema validation
-- **[date-fns 4.1.0](https://date-fns.org/)** - Date utility library
-- **[jsPDF 3.0.4](https://github.com/parallax/jsPDF)** - PDF generation
-- **[jspdf-autotable 5.0.2](https://github.com/simonbengtsson/jsPDF-AutoTable)** - Table plugin for jsPDF
-- **[clsx 2.1.1](https://github.com/lukeed/clsx)** - Conditional class names
-
-### Email Services
-
-- **[Resend 6.5.2](https://resend.com/)** - Email API service
-- **[Nodemailer 7.0.11](https://nodemailer.com/)** - Email transporter
-
-### Development Tools
-
-- **[ESLint 9](https://eslint.org/)** - Code linting (flat config)
-- **[Prettier 3.7.4](https://prettier.io/)** - Code formatting
-- **[TypeScript ESLint](https://typescript-eslint.io/)** - TypeScript-specific linting rules
+- **App**: [Next.js](https://nextjs.org/) (App Router), [React](https://react.dev/), [TypeScript](https://www.typescriptlang.org/)
+- **Styling**: [Tailwind CSS](https://tailwindcss.com/), [Lucide](https://lucide.dev/) icons
+- **Database**: [PostgreSQL](https://www.postgresql.org/) with [Prisma](https://www.prisma.io/)
+- **Authentication**: [NextAuth.js](https://next-auth.js.org/)
+- **Charts**: [Recharts](https://recharts.org/)
+- **Validation**: [Zod](https://zod.dev/)
+- **PDF export**: [jsPDF](https://github.com/parallax/jsPDF)
+- **Email**: [Resend](https://resend.com/)
+- **Food photos**: [Cloudflare R2](https://developers.cloudflare.com/r2/)
+- **Testing**: [Jest](https://jestjs.io/), [Playwright](https://playwright.dev/)
 
 ## Prerequisites
 
@@ -183,25 +154,19 @@ Before you begin, ensure you have the following installed:
 
 ### Environment Variables
 
-Create a `.env` file in the root directory with the following variables:
+[`.env.example`](.env.example) lists every variable. The main ones are:
 
-```env
-# Database
-DATABASE_URL="postgresql://dia-balance_user:dia-balance_password@localhost:5432/dia-balance_db?schema=public"
+| Variable                                                                      | Purpose                                                             | Needed locally   |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------- | ---------------- |
+| `DATABASE_URL`                                                                | PostgreSQL connection string                                        | Yes              |
+| `NEXTAUTH_SECRET`                                                             | Signs sessions                                                      | Yes              |
+| `NEXTAUTH_URL`                                                                | The app's URL                                                       | Yes              |
+| `ADMIN_EMAILS`                                                                | Comma-separated emails that can approve access requests at `/admin` | To use `/admin`  |
+| `EMAIL_FROM`                                                                  | Sender address, on a domain verified in Resend                      | No               |
+| `RESEND_API_KEY`                                                              | Sends email                                                         | No               |
+| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME` | Food photo storage                                                  | To upload photos |
 
-# NextAuth
-NEXTAUTH_SECRET="your-secret-key-here"  # Generate with: openssl rand -base64 32
-NEXTAUTH_URL="http://localhost:3000"    # Your application URL
-
-# Email Service (Resend)
-RESEND_API_KEY="your-resend-api-key"
-
-# Optional: Email Service (Nodemailer - alternative)
-SMTP_HOST="smtp.example.com"
-SMTP_PORT=587
-SMTP_USER="your-email@example.com"
-SMTP_PASSWORD="your-password"
-```
+In development, emails (including sign-in codes) are printed to the console instead of being sent.
 
 ### Generating NEXTAUTH_SECRET
 
@@ -233,61 +198,23 @@ POSTGRES_PORT=5432
 
 ### Project Structure
 
-```
-dia-balance/
-├── .github/
-│   ├── workflows/          # GitHub Actions CI/CD workflows
-│   └── dependabot.yml      # Dependabot configuration
-├── prisma/
-│   ├── migrations/         # Database migrations
-│   ├── schema.prisma       # Prisma schema definition
-│   └── seed.mjs            # Database seeding script
-├── public/
-│   └── theme-init.js       # Theme initialization script
-├── src/
-│   ├── app/                # Next.js App Router pages
-│   │   ├── analytics/      # Analytics page and client components
-│   │   ├── api/            # API routes
-│   │   │   ├── actions/    # Action CRUD endpoints
-│   │   │   ├── analytics/  # Analytics data endpoint
-│   │   │   └── auth/       # NextAuth endpoints
-│   │   ├── auth/           # Authentication pages
-│   │   ├── constants/      # Application constants
-│   │   ├── dashboard/      # Dashboard page and client components
-│   │   └── layout.tsx      # Root layout
-│   ├── components/         # Reusable React components
-│   │   ├── DarkModeToggle.tsx
-│   │   ├── ErrorBoundary.tsx
-│   │   ├── Navigation.tsx
-│   │   ├── SessionProviderWrapper.tsx
-│   │   ├── Skeleton.tsx
-│   │   ├── Toast.tsx
-│   │   └── ToastProvider.tsx
-│   └── lib/                # Utility libraries
-│       ├── action-schemas.ts    # Zod schemas for actions
-│       ├── auth.ts              # NextAuth configuration
-│       ├── date-utils.ts        # Date manipulation utilities
-│       ├── export.ts             # PDF export functionality
-│       ├── prisma.ts             # Prisma client instance
-│       ├── use-auth.tsx          # Authentication hook
-│       └── use-online-status.ts  # Online/offline status hook
-├── types/                  # TypeScript type definitions
-├── docker-compose.yml       # Docker Compose configuration
-├── next.config.ts          # Next.js configuration
-├── package.json            # Dependencies and scripts
-├── tsconfig.json           # TypeScript configuration
-└── README.md               # This file
-```
+- `src/app/`: pages and API routes. Each signed-in page is a server component, with its interactive part in a `*Client.tsx` file next to it.
+- `src/components/`: shared React components
+- `src/lib/`: authentication, validation, dates, email, storage and PDF export
+- `src/proxy.ts`: route protection
+- `prisma/`: database schema, migrations and seed scripts
+- `e2e/`: Playwright tests. Unit tests are in `__tests__/` folders next to the code they cover.
 
 ### How It Works
 
 #### Authentication Flow
 
-1. User enters email address
-2. System checks if email is pre-approved in database
-3. If approved, a one-time verification code is sent via email
-4. User enters code to complete authentication
-5. Session is created and managed by NextAuth.js
+1. A new user requests access at `/request-access`
+2. An admin approves the request at `/admin`, and the user is notified by email
+3. The user enters their email address and receives a one-time code
+4. The user enters the code, and NextAuth.js creates the session
+
+The app gives the same response whether or not an address has an account.
 
 #### Action Tracking
 
@@ -307,7 +234,7 @@ dia-balance/
 
 - Server-side data aggregation for performance
 - Date range filtering with timezone-aware handling
-- Pattern recognition algorithms identify correlations
+- Averages, daily totals and correlations are calculated from the logged data
 - Visualizations rendered client-side using Recharts
 
 ## Database Setup
@@ -366,6 +293,15 @@ yarn format:check # Check formatting without making changes
 yarn type-check   # Run TypeScript type checking
 ```
 
+### Tests
+
+```bash
+yarn test         # Run unit tests
+yarn test:e2e     # Run Playwright tests
+```
+
+The Playwright tests need a migrated database, and add a test user to the one in `DATABASE_URL`. Run `yarn playwright install chromium` once first.
+
 ### Database
 
 ```bash
@@ -392,6 +328,9 @@ Ensure these are set in your hosting platform:
 - `NEXTAUTH_SECRET` - Secure random secret (generate with `openssl rand -base64 32`)
 - `NEXTAUTH_URL` - Your production URL (e.g., `https://yourdomain.com`)
 - `RESEND_API_KEY` - Resend API key for email sending
+- `EMAIL_FROM` - Sender address, on a domain verified in Resend
+- `ADMIN_EMAILS` - Emails that can approve access requests
+- `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME` - Food photo storage. The bucket's CORS rules must allow `PUT` requests from your production URL.
 
 ### Deployment Platforms
 
@@ -406,17 +345,11 @@ The application can be deployed to any platform supporting Node.js:
 
 After deployment:
 
-1. Run database migrations:
+1. Verify environment variables are set correctly
+2. Request access, approve it at `/admin` and sign in
+3. Monitor application logs for errors
 
-   ```bash
-   yarn prisma migrate deploy
-   ```
-
-2. Verify environment variables are set correctly
-
-3. Test authentication flow
-
-4. Monitor application logs for errors
+`yarn start` applies pending database migrations before starting the server.
 
 ## Contributing
 
@@ -443,6 +376,7 @@ Before submitting a PR, ensure:
 
 - ✅ All linting passes (`yarn lint`)
 - ✅ Type checking passes (`yarn type-check`)
+- ✅ Tests pass (`yarn test` and `yarn test:e2e`)
 - ✅ Application builds successfully (`yarn build`)
 - ✅ No console errors in development mode
 
