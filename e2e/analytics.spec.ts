@@ -88,6 +88,22 @@ test.describe('Analytics page', () => {
     });
   });
 
+  test('line charts draw every series', async ({ page }) => {
+    await page.selectOption('select', '14d');
+    const lines = (title: string) =>
+      page
+        .locator('section', { has: page.getByRole('heading', { name: title, exact: true }) })
+        .last()
+        .locator('.recharts-line-curve');
+
+    await expect(lines('Daily glucose summary')).toHaveCount(3, { timeout: 15_000 });
+    await expect(lines('Sleep & glucose stability')).toHaveCount(2);
+    await expect(lines('Weight trend')).toHaveCount(1);
+    // Two readings plus two reference lines
+    await expect(lines('Blood pressure trend')).toHaveCount(4);
+    await expect(lines('Daily blood pressure summary')).toHaveCount(6);
+  });
+
   test('insulin vs carbs section is visible', async ({ page }) => {
     await page.selectOption('select', '14d');
     await page.locator('[data-testid="insulin-vs-carbs"]').waitFor({ timeout: 15_000 });

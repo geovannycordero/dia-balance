@@ -255,6 +255,16 @@ describe('/api/analytics', () => {
       });
     });
 
+    it('should default the weight unit to kg', async () => {
+      mockPrisma.action.findMany.mockResolvedValue([
+        { type: ActionType.WEIGHT, timestamp: new Date(), weightValue: 70, weightUnit: null },
+      ]);
+
+      const response = await GET(new Request('http://localhost/api/analytics'));
+
+      expect((await response.json()).weight[0].unit).toBe('kg');
+    });
+
     it('should return analytics data with hydration entries', async () => {
       const mockActions = [
         {
@@ -642,7 +652,6 @@ describe('/api/analytics', () => {
       expect(data.dailyGlucoseSummary).toEqual([]);
       expect(data.dailyBloodPressureSummary).toEqual([]);
       expect(data.hydrationByDay).toEqual([]);
-      expect(data.weightTrend).toEqual([]);
       expect(data.bpGlucoseCorrelation).toBeNull();
       expect(data.food).toEqual([]);
       expect(data.carbsByDay).toEqual([]);

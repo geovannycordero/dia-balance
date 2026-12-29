@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
+import { formatMinutes, type AGP, type AnalyticsResponse, type TimeInRanges } from './analytics';
 import { describeCorrelation } from './correlation';
 import { formatDate, formatDateTime } from './date-utils';
 
@@ -12,55 +13,35 @@ type JsPDFWithAutoTable = jsPDF & {
   };
 };
 
-type ZoneStat = { pct: number; timeMinutes: number };
+type ReportData = Pick<
+  AnalyticsResponse,
+  | 'range'
+  | 'bloodGlucose'
+  | 'insulin'
+  | 'exercise'
+  | 'sleep'
+  | 'weight'
+  | 'hydration'
+  | 'bloodPressure'
+  | 'bpGlucoseCorrelation'
+  | 'timeInRanges'
+  | 'glucoseStats'
+  | 'insights'
+> & { agp?: Pick<AGP, 'hourlyAverages'> | null };
 
-type AnalyticsData = {
-  range: {
-    from: string;
-    to: string;
-  };
-  bloodGlucose: { timestamp: string; value: number; context?: string; notes?: string | null }[];
-  insulin: { timestamp: string; units: number; insulinType?: string; notes?: string | null }[];
-  exercise: { timestamp: string; type?: string; duration: number; intensity?: string }[];
-  sleep: { timestamp: string; hours: number; quality?: number | null }[];
-  weight: { timestamp: string; value: number; unit?: string | null }[];
-  hydration: { timestamp: string; amount: number }[];
-  bloodPressure: {
-    timestamp: string;
-    systolic: number;
-    diastolic: number;
-    category: string;
-    notes?: string | null;
-  }[];
-  dailyGlucoseSummary: { date: string; avg: number; min: number; max: number; count: number }[];
-  dailyBloodPressureSummary: {
-    date: string;
-    systolicAvg: number;
-    systolicMin: number;
-    systolicMax: number;
-    systolicCount: number;
-    diastolicAvg: number;
-    diastolicMin: number;
-    diastolicMax: number;
-    diastolicCount: number;
-  }[];
-  hydrationByDay: { date: string; total: number }[];
-  weightTrend: { timestamp: string; value: number; unit?: string | null }[];
-  bpGlucoseCorrelation: { coefficient: number; strength: string; direction: string } | null;
-  timeInRanges?: { veryLow: ZoneStat; low: ZoneStat; target: ZoneStat; high: ZoneStat; veryHigh: ZoneStat } | null;
-  glucoseStats?: { averageGlucose: number; gmi: number; glucoseVariability: number; daysOfData: number } | null;
-  agp?: { hourlyAverages: { label: string; avg: number | null }[] } | null;
-  insights: string[];
-};
-
-function fmtTime(minutes: number): string {
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  if (h === 0) return `${m}min`;
-  return m === 0 ? `${h}h` : `${h}h ${m}min`;
+/** Draws the black title bar of an infographic page. */
+function pageHeader(doc: jsPDF, title: string, margin: number, pageWidth: number): void {
+  doc.setFillColor(0, 0, 0);
+  doc.rect(margin, margin, pageWidth - margin * 2, 10, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(12);
+  doc.setFont('helvetica', 'bold');
+  doc.text(title, margin + 3, margin + 7);
+  doc.setTextColor(0, 0, 0);
+  doc.setFont('helvetica', 'normal');
 }
 
-export function exportToPDF(data: AnalyticsData, agpChart?: ChartImage): void {
+export function exportToPDF(data: ReportData, agpChart?: ChartImage): void {
   const doc = new jsPDF() as JsPDFWithAutoTable;
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
@@ -89,6 +70,19 @@ export function exportToPDF(data: AnalyticsData, agpChart?: ChartImage): void {
 
   let yPos = margin;
 
+  const ensureSpace = (needed: number) => {
+    if (yPos > pageHeight - needed) {
+      doc.addPage();
+      yPos = margin;
+    }
+  };
+  const heading = (title: string, needed = 40) => {
+    ensureSpace(needed);
+    doc.setFontSize(14);
+    doc.text(title, margin, yPos);
+    yPos += 8;
+  };
+
   doc.setFontSize(20);
   doc.text('Dia Balance - Analytics Report', margin, yPos);
   yPos += 10;
@@ -99,9 +93,7 @@ export function exportToPDF(data: AnalyticsData, agpChart?: ChartImage): void {
   doc.text(`Period: ${fromDate} to ${toDate}`, margin, yPos);
   yPos += 15;
 
-  doc.setFontSize(14);
-  doc.text('Summary Statistics', margin, yPos);
-  yPos += 8;
+  heading('Summary Statistics');
 
   const summaryData: string[][] = [];
   if (data.bloodGlucose.length > 0) {
@@ -150,10 +142,7 @@ export function exportToPDF(data: AnalyticsData, agpChart?: ChartImage): void {
 
   // Blood Glucose Data
   if (data.bloodGlucose.length > 0) {
-    if (yPos > pageHeight - 40) { doc.addPage(); yPos = margin; }
-    doc.setFontSize(14);
-    doc.text('Blood Glucose Readings', margin, yPos);
-    yPos += 8;
+    heading('Blood Glucose Readings');
 
     const glucoseData: string[][] = [];
     const dayIndices: number[] = [];
@@ -161,8 +150,7 @@ export function exportToPDF(data: AnalyticsData, agpChart?: ChartImage): void {
     let dayIndex = -1;
 
     data.bloodGlucose.forEach((r) => {
-      const dateObj = new Date(r.timestamp);
-      const dayKey = `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}-${String(dateObj.getDate()).padStart(2, '0')}`;
+      const dayKey = formatDate(r.timestamp);
       if (dayKey !== currentDay) { currentDay = dayKey; dayIndex++; }
       glucoseData.push([formatDateTime(r.timestamp), `${r.value} mg/dL`, r.context ?? '-', r.notes?.trim() || '-']);
       dayIndices.push(dayIndex);
@@ -187,10 +175,7 @@ export function exportToPDF(data: AnalyticsData, agpChart?: ChartImage): void {
 
   // Blood Pressure Data
   if (data.bloodPressure.length > 0) {
-    if (yPos > pageHeight - 40) { doc.addPage(); yPos = margin; }
-    doc.setFontSize(14);
-    doc.text('Blood Pressure Readings', margin, yPos);
-    yPos += 8;
+    heading('Blood Pressure Readings');
 
     const bpData = data.bloodPressure.map((r) => [
       formatDateTime(r.timestamp),
@@ -220,10 +205,7 @@ export function exportToPDF(data: AnalyticsData, agpChart?: ChartImage): void {
     }
 
     if (data.bpGlucoseCorrelation) {
-      if (yPos > pageHeight - 40) { doc.addPage(); yPos = margin; }
-      doc.setFontSize(14);
-      doc.text('Blood Pressure & Glucose Correlation', margin, yPos);
-      yPos += 8;
+      heading('Blood Pressure & Glucose Correlation');
       doc.setFontSize(11);
       doc.text(`Correlation Coefficient (r): ${data.bpGlucoseCorrelation.coefficient.toFixed(2)}`, margin, yPos); yPos += 7;
       const { title, text } = describeCorrelation(
@@ -239,10 +221,7 @@ export function exportToPDF(data: AnalyticsData, agpChart?: ChartImage): void {
 
   // Insulin Data
   if (data.insulin.length > 0) {
-    if (yPos > pageHeight - 40) { doc.addPage(); yPos = margin; }
-    doc.setFontSize(14);
-    doc.text('Insulin Doses', margin, yPos);
-    yPos += 8;
+    heading('Insulin Doses');
 
     const insulinData = data.insulin.map((r) => [
       formatDateTime(r.timestamp),
@@ -270,10 +249,7 @@ export function exportToPDF(data: AnalyticsData, agpChart?: ChartImage): void {
 
   // Insights
   if (data.insights.length > 0) {
-    if (yPos > pageHeight - 60) { doc.addPage(); yPos = margin; }
-    doc.setFontSize(14);
-    doc.text('Insights', margin, yPos);
-    yPos += 8;
+    heading('Insights', 60);
 
     doc.setFontSize(11);
     const maxWidth = pageWidth - margin * 2 - 10;
@@ -282,7 +258,7 @@ export function exportToPDF(data: AnalyticsData, agpChart?: ChartImage): void {
     data.insights.forEach((insight) => {
       const lines = doc.splitTextToSize(`• ${insight}`, maxWidth);
       lines.forEach((line: string) => {
-        if (yPos > pageHeight - 20) { doc.addPage(); yPos = margin; }
+        ensureSpace(20);
         doc.text(line, margin + 5, yPos);
         yPos += lineHeight;
       });
@@ -307,24 +283,14 @@ export function exportToPDF(data: AnalyticsData, agpChart?: ChartImage): void {
 
 function addGlucoseStatisticsPage(
   doc: JsPDFWithAutoTable,
-  data: AnalyticsData,
+  data: ReportData,
   margin: number,
   pageWidth: number,
   pageHeight: number,
 ): void {
   const stats = data.glucoseStats!;
-  let yPos = margin;
-
-  // Section header
-  doc.setFillColor(0, 0, 0);
-  doc.rect(margin, yPos, pageWidth - margin * 2, 10, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFontSize(12);
-  doc.setFont('helvetica', 'bold');
-  doc.text('GLUCOSE STATISTICS AND TARGETS', margin + 3, yPos + 7);
-  doc.setTextColor(0, 0, 0);
-  doc.setFont('helvetica', 'normal');
-  yPos += 16;
+  pageHeader(doc, 'GLUCOSE STATISTICS AND TARGETS', margin, pageWidth);
+  let yPos = margin + 16;
 
   // Date range + days
   const fromDate = formatDate(data.range.from);
@@ -385,22 +351,12 @@ function addGlucoseStatisticsPage(
 
 function addTimeInRangesPage(
   doc: JsPDFWithAutoTable,
-  tir: { veryLow: ZoneStat; low: ZoneStat; target: ZoneStat; high: ZoneStat; veryHigh: ZoneStat },
+  tir: TimeInRanges,
   margin: number,
   pageWidth: number,
 ): void {
-  let yPos = margin;
-
-  // Section header
-  doc.setFillColor(0, 0, 0);
-  doc.rect(margin, yPos, pageWidth - margin * 2, 10, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFontSize(12);
-  doc.setFont('helvetica', 'bold');
-  doc.text('TIME IN RANGES', margin + 3, yPos + 7);
-  doc.setTextColor(0, 0, 0);
-  doc.setFont('helvetica', 'normal');
-  yPos += 18;
+  pageHeader(doc, 'TIME IN RANGES', margin, pageWidth);
+  let yPos = margin + 18;
 
   const zones = [
     { label: 'Very High', range: '>250 mg/dL', stat: tir.veryHigh, rgb: [249, 115, 22] as [number, number, number] },
@@ -444,7 +400,7 @@ function addTimeInRangesPage(
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
-    doc.text(`(${fmtTime(z.stat.timeMinutes)})`, pageWidth - margin, centerY + 4, { align: 'right' });
+    doc.text(`(${formatMinutes(z.stat.timeMinutes)})`, pageWidth - margin, centerY + 4, { align: 'right' });
 
     labelY += h;
   }
@@ -467,22 +423,12 @@ function addTimeInRangesPage(
 function addAGPPage(
   doc: JsPDFWithAutoTable,
   chart: ChartImage,
-  hourlyAverages: { label: string; avg: number | null }[],
+  hourlyAverages: AGP['hourlyAverages'],
   margin: number,
   pageWidth: number,
 ): void {
-  let yPos = margin;
-
-  // Section header
-  doc.setFillColor(0, 0, 0);
-  doc.rect(margin, yPos, pageWidth - margin * 2, 10, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFontSize(12);
-  doc.setFont('helvetica', 'bold');
-  doc.text('AMBULATORY GLUCOSE PROFILE (AGP)', margin + 3, yPos + 7);
-  doc.setTextColor(0, 0, 0);
-  doc.setFont('helvetica', 'normal');
-  yPos += 14;
+  pageHeader(doc, 'AMBULATORY GLUCOSE PROFILE (AGP)', margin, pageWidth);
+  let yPos = margin + 14;
 
   doc.setFontSize(9);
   doc.setFont('helvetica', 'italic');

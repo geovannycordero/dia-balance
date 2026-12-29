@@ -3,27 +3,17 @@
  * All dates are stored in UTC in the database and converted to/from user's local timezone
  */
 
-/**
- * Format a UTC date to mm/dd/YYYY format (displayed in user's local timezone)
- * @param date - Date object or ISO string in UTC
- * @returns Formatted date string in mm/dd/YYYY format
- */
 const dateFormatter = new Intl.DateTimeFormat('en-US', {
   day: '2-digit',
   month: '2-digit',
   year: 'numeric',
 });
 
+/** mm/dd/yyyy, in local time. */
 export function formatDate(date: Date | string): string {
-  const dateObj = typeof date === 'string' ? new Date(date) : date;
-  return dateFormatter.format(dateObj);
+  return dateFormatter.format(new Date(date));
 }
 
-/**
- * Format a UTC date with time to mm/dd/YYYY hh:mm AM/PM format (displayed in user's local timezone)
- * @param date - Date object or ISO string in UTC
- * @returns Formatted date string in mm/dd/YYYY hh:mm AM/PM format
- */
 const dateTimeFormatter = new Intl.DateTimeFormat('en-US', {
   day: '2-digit',
   month: '2-digit',
@@ -32,85 +22,38 @@ const dateTimeFormatter = new Intl.DateTimeFormat('en-US', {
   minute: '2-digit',
 });
 
+/** mm/dd/yyyy hh:mm AM, in local time. */
 export function formatDateTime(date: Date | string): string {
-  const dateObj = typeof date === 'string' ? new Date(date) : date;
   // en-US renders "mm/dd/yyyy, hh:mm AM". Newer ICU versions put a narrow no-break space before AM/PM,
   // which jsPDF's built-in fonts can't draw, so normalize every separator to a plain space.
-  return dateTimeFormatter.format(dateObj).replace(/,?\s+/g, ' ');
+  return dateTimeFormatter.format(new Date(date)).replace(/,?\s+/g, ' ');
 }
 
-/**
- * Convert a date string (YYYY-MM-DD) interpreted as local date to UTC ISO string
- * Used for date filters where user selects a date in their local timezone
- * @param dateString - String in format "YYYY-MM-DD" (interpreted as local date)
- * @returns ISO string in UTC format "YYYY-MM-DDTHH:mm:ss.sssZ" (start of day)
- */
-export function localDateToUTCISO(dateString: string): string {
-  if (!dateString) {
-    return new Date().toISOString();
-  }
-  // Parse as local date (YYYY-MM-DD is interpreted as local midnight)
-  const localDate = new Date(dateString + 'T00:00:00');
-  // Convert to UTC ISO string
-  return localDate.toISOString();
+/** Start of a local day (YYYY-MM-DD), as a UTC ISO string. */
+export function localDateToUTCISO(date: string): string {
+  return new Date(`${date}T00:00:00`).toISOString();
 }
 
-/**
- * Convert a date string (YYYY-MM-DD) interpreted as local date to UTC ISO string (end of day)
- * @param dateString - String in format "YYYY-MM-DD" (interpreted as local date)
- * @returns ISO string in UTC format "YYYY-MM-DDTHH:mm:ss.sssZ" (end of day)
- */
-export function localDateToUTCISOEndOfDay(dateString: string): string {
-  if (!dateString) {
-    return new Date().toISOString();
-  }
-  // Parse as local date end of day (23:59:59.999)
-  const localDate = new Date(dateString + 'T23:59:59.999');
-  return localDate.toISOString();
+/** End of a local day (YYYY-MM-DD), as a UTC ISO string. */
+export function localDateToUTCISOEndOfDay(date: string): string {
+  return new Date(`${date}T23:59:59.999`).toISOString();
 }
 
-/**
- * Convert a datetime-local string (from HTML input) to UTC ISO string
- * datetime-local inputs are in the user's local timezone without timezone info
- * @param localDateTime - String in format "YYYY-MM-DDTHH:mm" (local time)
- * @returns ISO string in UTC format "YYYY-MM-DDTHH:mm:ss.sssZ"
- */
+/** Converts a datetime-local value to a UTC ISO string. An emptied input means now. */
 export function localToUTC(localDateTime: string): string {
-  if (!localDateTime) {
-    return new Date().toISOString();
-  }
-  // Create a date object treating the input as local time
-  // new Date() interprets "YYYY-MM-DDTHH:mm" as local time
-  const localDate = new Date(localDateTime);
-  // Convert to UTC ISO string
-  return localDate.toISOString();
+  return (localDateTime ? new Date(localDateTime) : new Date()).toISOString();
 }
 
-/**
- * Convert a UTC date to datetime-local format for HTML input elements
- * @param utcDate - Date object or ISO string in UTC
- * @returns String in format "YYYY-MM-DDTHH:mm" (local time)
- */
+/** Formats a date as a datetime-local value (YYYY-MM-DDTHH:mm), in local time. */
 export function utcToLocal(utcDate: Date | string): string {
-  const date = typeof utcDate === 'string' ? new Date(utcDate) : utcDate;
-
-  // Get local time components
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  const hours = String(date.getHours()).padStart(2, '0');
-  const minutes = String(date.getMinutes()).padStart(2, '0');
-
-  return `${year}-${month}-${day}T${hours}:${minutes}`;
+  const date = new Date(utcDate);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return `${day}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-/**
- * Get current local time in datetime-local format
- * @returns String in format "YYYY-MM-DDTHH:mm" (local time)
- */
 export function getCurrentLocalDateTime(): string {
-  const now = new Date();
-  return utcToLocal(now);
+  return utcToLocal(new Date());
 }
 
 export type LocalClock = (date: Date) => { day: string; minuteOfDay: number };
