@@ -66,7 +66,8 @@ const defaultFormState = (enabledActionTypes: ActionType[]): FormState => ({
   notes: '',
 });
 
-type QueuedAction = CreateActionInput & { queuedAt: string };
+// actionId is set when the entry is an edit of an existing action
+type QueuedAction = CreateActionInput & { queuedAt: string; actionId?: string };
 
 const PENDING_KEY = 'dia-balance-pending-actions';
 
@@ -113,19 +114,24 @@ export function DashboardClient({
         setIsSyncing(true);
         const successful: QueuedAction[] = [];
         const failed: QueuedAction[] = [];
+        let missing = 0;
 
         for (const item of pending) {
           try {
-            const res = await fetch('/api/actions', {
-              method: 'POST',
+            const { actionId, ...action } = item;
+            const res = await fetch(actionId ? `/api/actions/${actionId}` : '/api/actions', {
+              method: actionId ? 'PATCH' : 'POST',
               headers: {
                 'Content-Type': 'application/json',
               },
-              body: JSON.stringify(item),
+              body: JSON.stringify(action),
             });
 
             if (res.ok) {
               successful.push(item);
+            } else if (actionId && res.status === 404) {
+              // Deleted on another device, so retrying can never work
+              missing += 1;
             } else {
               failed.push(item);
               console.error('Failed to sync action:', item, 'Status:', res.status);
@@ -136,16 +142,18 @@ export function DashboardClient({
           }
         }
 
-        // Only remove successfully synced items from localStorage
-        if (successful.length > 0) {
-          if (failed.length > 0) {
-            // Update queue with only failed items
-            window.localStorage.setItem(PENDING_KEY, JSON.stringify(failed));
-          } else {
-            // All items succeeded, clear the queue
-            window.localStorage.removeItem(PENDING_KEY);
-          }
+        // Keep only the items that still need to be sent
+        if (failed.length > 0) {
+          window.localStorage.setItem(PENDING_KEY, JSON.stringify(failed));
+        } else {
+          window.localStorage.removeItem(PENDING_KEY);
+        }
 
+        if (missing > 0) {
+          addToast('An entry you edited offline no longer exists', 'error');
+        }
+
+        if (successful.length > 0) {
           // Refresh actions from server
           const res = await fetch('/api/actions', { cache: 'no-store' });
           if (res.ok) {
@@ -313,7 +321,7 @@ export function DashboardClient({
     const base = {
       type: form.type,
       timestamp: localToUTC(form.timestamp),
-      notes: form.notes || undefined,
+      notes: form.notes || null,
     } as CreateActionInput;
 
     switch (form.type) {
@@ -409,7 +417,11 @@ export function DashboardClient({
         // Queue locally (photo attachments require a connection, so are skipped when offline)
         const raw = typeof window === 'undefined' ? null : window.localStorage.getItem(PENDING_KEY);
         const queue: QueuedAction[] = raw ? JSON.parse(raw) : [];
-        queue.push({ ...payload, queuedAt: new Date().toISOString() });
+        queue.push({
+          ...payload,
+          queuedAt: new Date().toISOString(),
+          ...(editingActionId && { actionId: editingActionId }),
+        });
         window.localStorage.setItem(PENDING_KEY, JSON.stringify(queue));
         setIsLogging(false);
         addToast('Action queued for sync when online', 'info');

@@ -726,6 +726,10 @@ describe('/api/actions/[id]', () => {
       expect(response.status).toBe(200);
       expect(data.glucoseContext).toBeNull();
       expect(data.notes).toBeNull();
+      expect(mockPrisma.action.update).toHaveBeenCalledWith({
+        where: { id: mockActionId },
+        data: expect.objectContaining({ glucoseContext: null, notes: null }),
+      });
     });
 
     it('should reject update of action belonging to different user', async () => {
