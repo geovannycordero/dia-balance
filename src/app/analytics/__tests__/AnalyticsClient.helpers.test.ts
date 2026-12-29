@@ -1,7 +1,4 @@
-import {
-  buildCarbsInsulinSmallMultiplesData,
-  buildCsv,
-} from '../AnalyticsClient';
+import { buildCarbsInsulinSmallMultiplesData, buildCsv } from '../AnalyticsClient';
 
 describe('buildCarbsInsulinSmallMultiplesData', () => {
   it('returns an empty array when there is no carbs or insulin data', () => {
