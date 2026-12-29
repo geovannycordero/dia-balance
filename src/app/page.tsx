@@ -1,8 +1,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
 
-import analyticsScreenshot from '../../public/screenshot-analytics.webp';
-
 import { PublicPage } from '@/components/PublicPage';
 import { pageMetadata, SITE_URL } from '@/lib/site';
 
@@ -99,7 +97,9 @@ export default function Home() {
           Accounts are approved by hand, usually within 24 hours.
         </p>
         <Image
-          src={analyticsScreenshot}
+          src="/screenshot-analytics.webp"
+          width={2060}
+          height={680}
           alt="Dia Balance analytics showing time in range and glucose statistics for sample data"
           preload
           sizes="(min-width: 1024px) 992px, 100vw"
