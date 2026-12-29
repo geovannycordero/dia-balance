@@ -51,7 +51,7 @@ yarn prisma studio                # GUI browser for DB
 
 **Offline support**: Dashboard queues failed action submissions in `localStorage`. The `useOnlineStatus` hook triggers a sync flush when the browser goes back online.
 
-**Testing**: Tests live in `__tests__/` directories next to the routes they cover. `src/__mocks__/lib/prisma.ts` provides a mock Prisma client; `src/__mocks__/next-auth/next.ts` mocks the session. Tests use Jest + `@testing-library/react`. Coverage is collected only from `src/app/api/**`.
+**Testing**: Tests live in `__tests__/` directories next to the routes they cover. `src/__mocks__/next-auth/next.ts` mocks the session for every test that doesn't mock it itself. Tests use Jest + `@testing-library/react`. Coverage is collected only from `src/app/api/**`.
 
 ## Path alias
 

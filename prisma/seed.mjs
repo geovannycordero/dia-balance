@@ -10,6 +10,18 @@ if (!url) {
 const adapter = new PrismaPg({ connectionString: url });
 const prisma = new PrismaClient({ adapter });
 
+// [hours, minutes, average mg/dL, variation, context]
+const GLUCOSE_READINGS = [
+  [6, 0, 115, 20, 'fasting'],
+  [7, 30, 120, 15, 'pre-meal'],
+  [9, 0, 185, 35, 'post-meal'],
+  [12, 0, 130, 20, 'pre-meal'],
+  [14, 0, 175, 40, 'post-meal'],
+  [18, 0, 140, 25, 'pre-meal'],
+  [20, 0, 195, 45, 'post-meal'],
+  [22, 30, 145, 25, 'bedtime'],
+];
+
 function jitter(base, range) {
   return base + (Math.random() - 0.5) * 2 * range;
 }
@@ -43,78 +55,16 @@ async function main() {
     // Daily sinusoidal variation: days near middle of month trend slightly higher
     const dayFactor = Math.sin((day / 30) * Math.PI) * 15;
 
-    // --- Blood Glucose readings (6-8 per day) ---
-    // Fasting (6am)
-    actions.push({
-      userId: user.id,
-      type: 'BLOOD_GLUCOSE',
-      timestamp: makeDate(day, 6, 0),
-      bloodGlucose: Math.round(jitter(115 + dayFactor, 20)),
-      glucoseContext: 'fasting',
-    });
-
-    // Pre-breakfast (7:30am)
-    actions.push({
-      userId: user.id,
-      type: 'BLOOD_GLUCOSE',
-      timestamp: makeDate(day, 7, 30),
-      bloodGlucose: Math.round(jitter(120 + dayFactor, 15)),
-      glucoseContext: 'pre-meal',
-    });
-
-    // Post-breakfast (9am)
-    actions.push({
-      userId: user.id,
-      type: 'BLOOD_GLUCOSE',
-      timestamp: makeDate(day, 9, 0),
-      bloodGlucose: Math.round(jitter(185 + dayFactor, 35)),
-      glucoseContext: 'post-meal',
-    });
-
-    // Pre-lunch (12pm)
-    actions.push({
-      userId: user.id,
-      type: 'BLOOD_GLUCOSE',
-      timestamp: makeDate(day, 12, 0),
-      bloodGlucose: Math.round(jitter(130 + dayFactor, 20)),
-      glucoseContext: 'pre-meal',
-    });
-
-    // Post-lunch (2pm)
-    actions.push({
-      userId: user.id,
-      type: 'BLOOD_GLUCOSE',
-      timestamp: makeDate(day, 14, 0),
-      bloodGlucose: Math.round(jitter(175 + dayFactor, 40)),
-      glucoseContext: 'post-meal',
-    });
-
-    // Pre-dinner (6pm)
-    actions.push({
-      userId: user.id,
-      type: 'BLOOD_GLUCOSE',
-      timestamp: makeDate(day, 18, 0),
-      bloodGlucose: Math.round(jitter(140 + dayFactor, 25)),
-      glucoseContext: 'pre-meal',
-    });
-
-    // Post-dinner (8pm)
-    actions.push({
-      userId: user.id,
-      type: 'BLOOD_GLUCOSE',
-      timestamp: makeDate(day, 20, 0),
-      bloodGlucose: Math.round(jitter(195 + dayFactor, 45)),
-      glucoseContext: 'post-meal',
-    });
-
-    // Bedtime (10:30pm)
-    actions.push({
-      userId: user.id,
-      type: 'BLOOD_GLUCOSE',
-      timestamp: makeDate(day, 22, 30),
-      bloodGlucose: Math.round(jitter(145 + dayFactor, 25)),
-      glucoseContext: 'bedtime',
-    });
+    // --- Blood Glucose readings ---
+    for (const [hours, minutes, base, range, glucoseContext] of GLUCOSE_READINGS) {
+      actions.push({
+        userId: user.id,
+        type: 'BLOOD_GLUCOSE',
+        timestamp: makeDate(day, hours, minutes),
+        bloodGlucose: Math.round(jitter(base + dayFactor, range)),
+        glucoseContext,
+      });
+    }
 
     // --- Insulin ---
     // Rapid pre-breakfast

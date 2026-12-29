@@ -2,9 +2,8 @@ name: CI/CD Pipeline
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main]
   pull_request:
-    branches: [main, develop]
 
 jobs:
   # Lint, Type Check Job
@@ -24,13 +23,6 @@ jobs:
 
       - name: Install dependencies
         run: yarn install --frozen-lockfile
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/dia-balance_db
-
-      - name: Generate Prisma client
-        run: yarn prisma generate
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/dia-balance_db
 
       - name: Run ESLint
         run: yarn lint
@@ -61,13 +53,6 @@ jobs:
 
       - name: Install dependencies
         run: yarn install --frozen-lockfile
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/dia-balance_db
-
-      - name: Generate Prisma client
-        run: yarn prisma generate
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/dia-balance_db
 
       - name: Build application
         run: yarn build
@@ -75,87 +60,6 @@ jobs:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/dia-balance_db
           NEXTAUTH_SECRET: dummy-secret-for-build-only
           NEXTAUTH_URL: http://localhost:3000
-
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: build-files
-          path: .next/
-          retention-days: 7
-
-  # Security Audit Job
-  security:
-    name: Security Audit
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v6
-
-      - name: Setup Node.js 24
-        uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          cache: 'yarn'
-
-      - name: Install dependencies
-        run: yarn install --frozen-lockfile
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/dia-balance_db
-
-      - name: Run security audit
-        run: yarn audit --level moderate
-        continue-on-error: true
-
-      - name: Run dependency check
-        run: yarn outdated
-        continue-on-error: true
-
-  # Database Migration Check (if Prisma is used)
-  database:
-    name: Database Migration Check
-    runs-on: ubuntu-latest
-    if: contains(github.event.head_commit.modified, 'prisma/schema.prisma') || contains(github.event.head_commit.added, 'prisma/schema.prisma') || github.event_name == 'pull_request'
-
-    services:
-      postgres:
-        image: postgres:15-alpine
-        env:
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: dia-balance_db
-          POSTGRES_USER: postgres
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-        ports:
-          - 5432:5432
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v6
-
-      - name: Setup Node.js 24
-        uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          cache: 'yarn'
-
-      - name: Install dependencies
-        run: yarn install --frozen-lockfile
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/dia-balance_db
-
-      - name: Run database migrations
-        run: yarn prisma migrate deploy
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/dia-balance_db
-
-      - name: Generate Prisma client
-        run: yarn prisma generate
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/dia-balance_db
 
   # E2E Tests
   e2e:
@@ -196,9 +100,6 @@ jobs:
 
       - name: Install dependencies
         run: yarn install --frozen-lockfile
-
-      - name: Generate Prisma client
-        run: yarn prisma generate
 
       - name: Run database migrations
         run: yarn prisma migrate deploy

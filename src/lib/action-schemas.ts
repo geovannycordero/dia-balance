@@ -116,5 +116,3 @@ export const updateActionSchema = z.object({
   bloodPressureSystolic: z.number().int().positive().max(300).optional(),
   bloodPressureDiastolic: z.number().int().positive().max(200).optional(),
 });
-
-export type UpdateActionInput = z.infer<typeof updateActionSchema>;

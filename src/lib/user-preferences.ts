@@ -26,7 +26,6 @@ export const UserPreferencesSchema = z.object({
   enabledAnalytics: EnabledAnalyticsSchema,
 });
 
-export type EnabledAnalytics = z.infer<typeof EnabledAnalyticsSchema>;
 export type UserPreferences = z.infer<typeof UserPreferencesSchema>;
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
@@ -67,16 +66,5 @@ export function getUserPreferences(user: { preferences: unknown }): UserPreferen
   } catch {
     // If parsing fails, return defaults
     return DEFAULT_PREFERENCES;
-  }
-}
-
-export function validatePreferences(data: unknown): UserPreferences {
-  try {
-    return UserPreferencesSchema.parse(data);
-  } catch (error) {
-    if (error instanceof z.ZodError) {
-      throw new Error(`Invalid preferences: ${error.message}`);
-    }
-    throw error;
   }
 }
