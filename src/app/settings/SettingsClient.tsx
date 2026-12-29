@@ -6,7 +6,7 @@ import { useState } from 'react';
 
 import type { UserPreferences } from '@/lib/user-preferences';
 
-import { ActionType, ACTION_TYPE_VALUES } from '@/app/constants/action-types';
+import { type ActionType, ACTION_TYPE_LABELS, ACTION_TYPE_VALUES } from '@/app/constants/action-types';
 import { Navigation } from '@/components/Navigation';
 import { useToast } from '@/components/ToastProvider';
 
@@ -14,19 +14,6 @@ type SettingsClientProps = {
   initialName: string;
   initialEmail: string;
   initialPreferences: UserPreferences;
-};
-
-const ACTION_TYPE_LABELS: Record<ActionType, string> = {
-  [ActionType.BLOOD_GLUCOSE]: 'Blood Glucose',
-  [ActionType.INSULIN]: 'Insulin',
-  [ActionType.MEDICATION]: 'Medication',
-  [ActionType.FOOD]: 'Food',
-  [ActionType.EXERCISE]: 'Exercise',
-  [ActionType.SLEEP]: 'Sleep',
-  [ActionType.SYMPTOMS]: 'Symptoms',
-  [ActionType.WEIGHT]: 'Weight',
-  [ActionType.HYDRATION]: 'Hydration',
-  [ActionType.BLOOD_PRESSURE]: 'Blood Pressure',
 };
 
 const ANALYTICS_LABELS: Record<keyof UserPreferences['enabledAnalytics'], string> = {

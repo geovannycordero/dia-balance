@@ -58,6 +58,216 @@ beforeEach(() => {
   global.fetch = mockFetch.mockResolvedValue({ ok: true, status: 200, json: async () => glucose });
 });
 
+/** The control under a label, whether or not the label is linked to it. */
+const control = (label: string) => {
+  const matches = [...form().querySelectorAll('label, label > span')].filter(
+    (el) => el.textContent?.trim() === label,
+  );
+  // Exercise has its own "Type" after the one that selects the kind of entry
+  const parent = matches.at(-1)!.parentElement!;
+  return parent.querySelector<HTMLInputElement>('input, select, textarea')!;
+};
+
+type Case = {
+  type: ActionType;
+  inputs: Record<string, string>;
+  fields: Partial<Action>;
+  title: string;
+  details: string;
+};
+
+const cases: Case[] = [
+  {
+    type: ActionType.BLOOD_GLUCOSE,
+    inputs: { 'Reading (mg/dL)': '120', Context: 'fasting' },
+    fields: { bloodGlucose: 120, glucoseContext: 'fasting' },
+    title: 'Glucose 120 mg/dL',
+    details: 'Context: fasting',
+  },
+  {
+    type: ActionType.INSULIN,
+    inputs: { 'Insulin type': 'NPH', Units: '6' },
+    fields: { insulinType: 'NPH', insulinUnits: 6 },
+    title: 'Insulin 6 units',
+    details: 'NPH 6',
+  },
+  {
+    type: ActionType.MEDICATION,
+    inputs: { Medication: 'Metformin', Dose: '500mg' },
+    fields: { medicationName: 'Metformin', medicationDose: '500mg' },
+    title: 'Metformin',
+    details: 'Metformin 500mg',
+  },
+  {
+    type: ActionType.FOOD,
+    inputs: { Description: 'Rice', 'Approx. Carbs': '4.5' },
+    fields: { foodDescription: 'Rice', foodCarbs: 4.5 },
+    title: 'Rice — 4.5 carbs',
+    details: 'Rice',
+  },
+  {
+    type: ActionType.EXERCISE,
+    inputs: { Type: 'swimming', Minutes: '30', 'Intensity (1-5)': '4' },
+    fields: { exerciseType: 'swimming', exerciseDuration: 30, exerciseIntensity: '4' },
+    title: 'swimming',
+    details: 'swimming · 30 min',
+  },
+  {
+    type: ActionType.SLEEP,
+    inputs: { 'Hours slept': '7', 'Quality (1-5)': '4' },
+    fields: { sleepHours: 7, sleepQuality: 4 },
+    title: 'Sleep 7 h',
+    details: 'Quality 4/5',
+  },
+  {
+    type: ActionType.SYMPTOMS,
+    inputs: { Description: 'Headache', 'Severity (1-10)': '3' },
+    fields: { symptomDesc: 'Headache', symptomSeverity: 3 },
+    title: 'Symptoms',
+    details: 'Headache (3/10)',
+  },
+  {
+    type: ActionType.WEIGHT,
+    inputs: { Weight: '80', Unit: 'lb' },
+    fields: { weightValue: 80, weightUnit: 'lb' },
+    title: 'Weight 80',
+    details: '80 lb',
+  },
+  {
+    type: ActionType.HYDRATION,
+    inputs: { 'Amount (preferred units)': '500' },
+    fields: { hydrationAmount: 500 },
+    title: 'Hydration 500',
+    details: '500 (preferred units)',
+  },
+  {
+    type: ActionType.BLOOD_PRESSURE,
+    inputs: { 'Systolic (mm Hg)': '150', 'Diastolic (mm Hg)': '95' },
+    fields: { bloodPressureSystolic: 150, bloodPressureDiastolic: 95 },
+    title: 'BP 150/95 mm Hg',
+    details: 'Hypertension Stage 2',
+  },
+];
+
+const listed = () => [...document.querySelectorAll('li p')].map((p) => p.textContent);
+
+describe.each(cases)('$type', ({ type, inputs, fields, title, details }) => {
+  const body = { type, notes: null, timestamp: expect.any(String), ...fields };
+
+  it('sends what was entered', async () => {
+    render(dashboard([]));
+    fireEvent.click(screen.getByRole('button', { name: '+' }));
+    fireEvent.change(form().querySelector('select')!, { target: { value: type } });
+    for (const [label, value] of Object.entries(inputs)) {
+      fireEvent.change(control(label), { target: { value } });
+    }
+    await submit();
+
+    expect(requests()).toEqual([{ url: '/api/actions', method: 'POST', body }]);
+  });
+
+  it('fills the form when editing, and sends the same values back', async () => {
+    render(dashboard([makeAction({ type, ...fields })]));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    for (const [label, value] of Object.entries(inputs)) {
+      expect(control(label).value).toBe(value);
+    }
+    await submit();
+
+    expect(requests()).toEqual([{ url: '/api/actions/action-1', method: 'PATCH', body }]);
+  });
+
+  it('describes the entry in the list', () => {
+    render(dashboard([makeAction({ type, ...fields })]));
+
+    expect(listed().slice(0, 2)).toEqual([title, details]);
+  });
+});
+
+it('uses the default insulin type and weight unit when they are not changed', async () => {
+  render(dashboard([]));
+  fireEvent.click(screen.getByRole('button', { name: '+' }));
+  fireEvent.change(form().querySelector('select')!, { target: { value: ActionType.INSULIN } });
+  expect(control('Insulin type').value).toBe('Rapid');
+  fireEvent.change(form().querySelector('select')!, { target: { value: ActionType.WEIGHT } });
+  expect(control('Unit').value).toBe('kg');
+  await submit();
+
+  expect(requests()[0].body.weightUnit).toBe('kg');
+});
+
+it.each([
+  [110, 70, 'Normal'],
+  [125, 70, 'Elevated'],
+  [135, 70, 'Hypertension Stage 1'],
+  [150, 70, 'Hypertension Stage 2'],
+  [190, 70, 'Hypertensive Crisis'],
+])('labels a blood pressure of %i/%i as %s', (systolic, diastolic, label) => {
+  render(
+    dashboard([
+      makeAction({
+        type: ActionType.BLOOD_PRESSURE,
+        bloodPressureSystolic: systolic,
+        bloodPressureDiastolic: diastolic,
+      }),
+    ]),
+  );
+
+  expect(listed()[1]).toBe(label);
+});
+
+it('keeps the form open and shows the reason when saving fails', async () => {
+  jest.spyOn(console, 'error').mockImplementation(() => {});
+  mockFetch.mockResolvedValue({ ok: false, json: async () => ({ error: 'Invalid payload' }) });
+  render(dashboard([glucose]));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  await submit();
+
+  expect(form()).toHaveTextContent('Invalid payload');
+});
+
+describe('deleting', () => {
+  const clickDelete = () =>
+    act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Delete' })));
+
+  it('does nothing when the confirmation is cancelled', async () => {
+    window.confirm = jest.fn(() => false);
+    render(dashboard([glucose]));
+    await clickDelete();
+
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(listed()).not.toEqual([]);
+  });
+
+  it('removes the entry when confirmed', async () => {
+    window.confirm = jest.fn(() => true);
+    render(dashboard([glucose]));
+    await clickDelete();
+
+    expect(requests()).toEqual([expect.objectContaining({ url: '/api/actions/action-1' })]);
+    expect(listed()).toEqual(expect.not.arrayContaining(['Glucose 120 mg/dL']));
+  });
+
+  it('puts the entry back when the request fails', async () => {
+    window.confirm = jest.fn(() => true);
+    mockFetch.mockResolvedValue({ ok: false });
+    render(dashboard([glucose]));
+    await clickDelete();
+
+    expect(listed()).toContain('Glucose 120 mg/dL');
+    expect(mockAddToast).toHaveBeenCalledWith('Failed to delete action', 'error');
+  });
+});
+
+it('gives every field an accessible name', () => {
+  render(dashboard([]));
+  fireEvent.click(screen.getByRole('button', { name: '+' }));
+
+  expect(screen.getByLabelText('Reading (mg/dL)')).toBeVisible();
+  expect(screen.getByLabelText('Notes (optional)')).toBeVisible();
+});
+
 describe('editing notes', () => {
   it('sends null when the notes are emptied, so they are cleared', async () => {
     render(dashboard([glucose]));
