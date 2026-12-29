@@ -6,11 +6,13 @@ import type { Action } from '@prisma/client';
 import { ActionType } from '@/app/constants/action-types';
 import { authOptions } from '@/lib/auth';
 import { getBloodPressureCategory } from '@/lib/blood-pressure';
+import { createLocalClock, type LocalClock } from '@/lib/date-utils';
 import { prisma } from '@/lib/prisma';
 
 type AnalyticsRequestQuery = {
   from?: string;
   to?: string;
+  tz?: string;
 };
 
 export async function GET(req: Request) {
@@ -28,6 +30,14 @@ export async function GET(req: Request) {
 
   const url = new URL(req.url);
   const params = Object.fromEntries(url.searchParams) as AnalyticsRequestQuery;
+
+  // Days and hours must follow the user's clock, not the server's
+  let clock: LocalClock;
+  try {
+    clock = createLocalClock(params.tz);
+  } catch {
+    return NextResponse.json({ error: 'Invalid time zone' }, { status: 400 });
+  }
 
   // Frontend sends ISO strings in UTC format
   // Parse them directly as UTC dates
@@ -137,13 +147,14 @@ export async function GET(req: Request) {
 
   const medication = actions.filter((a: Action) => a.type === ActionType.MEDICATION);
 
-  const dailyGlucoseSummary = summarizeDailyGlucose(bloodGlucose);
-  const dailyBloodPressureSummary = summarizeDailyBloodPressure(bloodPressure);
+  const dailyGlucoseSummary = summarizeDailyGlucose(bloodGlucose, clock);
+  const dailyBloodPressureSummary = summarizeDailyBloodPressure(bloodPressure, clock);
   const hydrationByDay = summarizeDailyTotals(
     hydration.map((h: { timestamp: Date; amount: number }) => ({
       timestamp: h.timestamp,
       value: h.amount,
     })),
+    clock,
   );
   const weightTrend = summarizeWeight(weight);
   const carbsByDay = summarizeDailyTotals(
@@ -151,15 +162,15 @@ export async function GET(req: Request) {
       timestamp: f.timestamp,
       value: f.carbs,
     })),
+    clock,
   );
-  // Bucketed server-side (same as carbsByDay) rather than by the client, so the two
-  // day-keys always align even if the server and the user's browser are in different
-  // timezones.
+  // Bucketed here like carbsByDay so the two day-keys always align
   const insulinByDay = summarizeDailyTotals(
     insulin.map((i: { timestamp: Date; units: number }) => ({
       timestamp: i.timestamp,
       value: i.units,
     })),
+    clock,
   );
   const totalCarbsInPeriod = food.reduce((sum: number, f: { carbs: number }) => sum + f.carbs, 0);
 
@@ -168,8 +179,8 @@ export async function GET(req: Request) {
   const insulinCarbCorrelation = calculateInsulinCarbCorrelation(insulinCarbPairs);
 
   const timeInRanges = computeTimeInRanges(bloodGlucose);
-  const glucoseStats = computeGlucoseStats(bloodGlucose);
-  const agp = computeAGP(bloodGlucose);
+  const glucoseStats = computeGlucoseStats(bloodGlucose, clock);
+  const agp = computeAGP(bloodGlucose, clock);
 
   const insights = buildInsights({
     bloodGlucose,
@@ -220,14 +231,17 @@ type TimePoint = {
   value: number;
 };
 
-function summarizeDailyGlucose(readings: { timestamp: Date; value: number; context?: string }[]) {
+function summarizeDailyGlucose(
+  readings: { timestamp: Date; value: number; context?: string }[],
+  clock: LocalClock,
+) {
   const byDay = new Map<
     string,
     { date: string; count: number; sum: number; min: number; max: number }
   >();
 
   readings.forEach((r) => {
-    const key = new Date(new Date(r.timestamp).setHours(0, 0, 0, 0)).toISOString();
+    const key = clock(r.timestamp).day;
     const existing = byDay.get(key) ?? {
       date: key,
       count: 0,
@@ -251,11 +265,11 @@ function summarizeDailyGlucose(readings: { timestamp: Date; value: number; conte
   }));
 }
 
-function summarizeDailyTotals(points: TimePoint[]) {
+function summarizeDailyTotals(points: TimePoint[], clock: LocalClock) {
   const byDay = new Map<string, { date: string; total: number }>();
 
   points.forEach((p) => {
-    const key = new Date(new Date(p.timestamp).setHours(0, 0, 0, 0)).toISOString();
+    const key = clock(p.timestamp).day;
     const existing = byDay.get(key) ?? { date: key, total: 0 };
     existing.total += p.value;
     byDay.set(key, existing);
@@ -274,6 +288,7 @@ function summarizeWeight(points: { timestamp: Date; value: number; unit?: string
 
 function summarizeDailyBloodPressure(
   readings: { timestamp: Date; systolic: number; diastolic: number; category: string }[],
+  clock: LocalClock,
 ) {
   const byDay = new Map<
     string,
@@ -291,7 +306,7 @@ function summarizeDailyBloodPressure(
   >();
 
   readings.forEach((r) => {
-    const key = new Date(new Date(r.timestamp).setHours(0, 0, 0, 0)).toISOString();
+    const key = clock(r.timestamp).day;
     const existing = byDay.get(key) ?? {
       date: key,
       systolicCount: 0,
@@ -544,7 +559,10 @@ function computeTimeInRanges(readings: { value: number }[]): {
   };
 }
 
-function computeGlucoseStats(readings: { timestamp: Date; value: number }[]): {
+function computeGlucoseStats(
+  readings: { timestamp: Date; value: number }[],
+  clock: LocalClock,
+): {
   averageGlucose: number;
   gmi: number;
   glucoseVariability: number;
@@ -561,12 +579,7 @@ function computeGlucoseStats(readings: { timestamp: Date; value: number }[]): {
   const gmi = Math.round((3.31 + 0.02392 * mean) * 10) / 10;
   const cv = mean > 0 ? Math.round((stdDev / mean) * 100 * 10) / 10 : 0;
 
-  const days = new Set(
-    readings.map((r) => {
-      const d = new Date(r.timestamp);
-      return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-    }),
-  ).size;
+  const days = new Set(readings.map((r) => clock(r.timestamp).day)).size;
 
   return {
     averageGlucose: Math.round(mean),
@@ -579,27 +592,30 @@ function computeGlucoseStats(readings: { timestamp: Date; value: number }[]): {
 type AGPSlot = {
   slot: number;
   label: string;
-  p5: number;
-  p25: number;
-  p50: number;
-  p75: number;
-  p95: number;
+  // null when the slot has no readings; 0 would chart as a dangerous low
+  p5: number | null;
+  p25: number | null;
+  p50: number | null;
+  p75: number | null;
+  p95: number | null;
 };
 
-function computeAGP(readings: { timestamp: Date; value: number }[]): {
+function computeAGP(
+  readings: { timestamp: Date; value: number }[],
+  clock: LocalClock,
+): {
   slots: AGPSlot[];
-  hourlyAverages: { label: string; avg: number }[];
+  hourlyAverages: { label: string; avg: number | null }[];
 } {
   // Group readings into 48 half-hour slots (0 = 00:00, 1 = 00:30, ...)
   const buckets: number[][] = Array.from({ length: 48 }, () => []);
   for (const r of readings) {
-    const d = new Date(r.timestamp);
-    const slot = d.getHours() * 2 + (d.getMinutes() >= 30 ? 1 : 0);
+    const slot = Math.floor(clock(r.timestamp).minuteOfDay / 30);
     buckets[slot].push(r.value);
   }
 
-  function percentile(sorted: number[], p: number): number {
-    if (sorted.length === 0) return 0;
+  function percentile(sorted: number[], p: number): number | null {
+    if (sorted.length === 0) return null;
     const idx = (p / 100) * (sorted.length - 1);
     const lo = Math.floor(idx);
     const hi = Math.ceil(idx);
@@ -632,7 +648,7 @@ function computeAGP(readings: { timestamp: Date; value: number }[]): {
   const hourlyAverages = Array.from({ length: 12 }, (_, i) => {
     const startSlot = i * 4;
     const vals = buckets.slice(startSlot, startSlot + 4).flat();
-    const avg = vals.length > 0 ? Math.round(vals.reduce((s, v) => s + v, 0) / vals.length) : 0;
+    const avg = vals.length > 0 ? Math.round(vals.reduce((s, v) => s + v, 0) / vals.length) : null;
     const h = i * 2;
     const period = h < 12 ? 'am' : 'pm';
     const h12 = h === 0 ? 12 : h > 12 ? h - 12 : h;
@@ -662,22 +678,6 @@ function buildInsights(ctx: InsightContext) {
   if (ctx.bloodGlucose.length > 0) {
     const avg = ctx.bloodGlucose.reduce((s, r) => s + r.value, 0) / ctx.bloodGlucose.length;
     insights.push(`Your average blood glucose in this period is ${avg.toFixed(0)} mg/dL.`);
-  }
-
-  if (ctx.exercise.length > 0 && ctx.bloodGlucose.length > 0) {
-    insights.push('Glucose readings tend to be lower within a few hours after exercise sessions.');
-  }
-
-  if (ctx.insulin.length > 0 && ctx.bloodGlucose.length > 0) {
-    insights.push(
-      'There is a visible relationship between insulin doses and subsequent changes in blood glucose.',
-    );
-  }
-
-  if (ctx.sleep.length > 0 && ctx.bloodGlucose.length > 0) {
-    insights.push(
-      'Days with better sleep quality appear to align with more stable glucose readings.',
-    );
   }
 
   if (ctx.weight.length > 1) {

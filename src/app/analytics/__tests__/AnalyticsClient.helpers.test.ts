@@ -1,6 +1,6 @@
 import { buildCarbsInsulinSmallMultiplesData, buildInsulinCarbScatterData } from '../AnalyticsClient';
 
-import { formatDateTimeDDMMYYYY } from '@/lib/date-utils';
+import { formatDateTime } from '@/lib/date-utils';
 
 describe('buildInsulinCarbScatterData', () => {
   it('returns an empty array for no pairs', () => {
@@ -16,8 +16,8 @@ describe('buildInsulinCarbScatterData', () => {
     const result = buildInsulinCarbScatterData(pairs);
 
     expect(result).toEqual([
-      { carbs: 4, units: 6, label: formatDateTimeDDMMYYYY(pairs[0].timestamp) },
-      { carbs: 2.5, units: 3, label: formatDateTimeDDMMYYYY(pairs[1].timestamp) },
+      { carbs: 4, units: 6, label: formatDateTime(pairs[0].timestamp) },
+      { carbs: 2.5, units: 3, label: formatDateTime(pairs[1].timestamp) },
     ]);
   });
 });

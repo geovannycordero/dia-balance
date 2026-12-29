@@ -25,7 +25,7 @@ Dia Balance is a mobile-first, responsive web application designed to help indiv
 
 - Email-based authentication with one-time code verification
 - Secure session management using NextAuth.js
-- Pre-approved email system for access control
+- Self-service access requests, approved by an admin at `/admin`
 - Protected routes with middleware
 
 ### 📊 Dashboard
@@ -54,7 +54,7 @@ Dia Balance is a mobile-first, responsive web application designed to help indiv
   - Weight progress tracking
   - Hydration daily/weekly totals
 - **Date Range Filtering**: Custom date ranges and preset options (today, yesterday, last 7/14/30 days)
-- **Predictive Insights**: Pattern recognition and recommendations based on historical data
+- **Summaries**: Averages, changes and correlations calculated from logged data
 - **Data Export**: Download filtered data as PDF reports
 
 ### 🎨 User Experience

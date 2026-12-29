@@ -5,6 +5,7 @@ import {
   PutObjectCommand,
   GetObjectCommand,
   DeleteObjectCommand,
+  ListObjectsV2Command,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
@@ -44,4 +45,26 @@ export async function deleteObject(key: string): Promise<void> {
     // ponytail: best-effort cleanup — an orphaned R2 object shouldn't fail the parent request
     console.error('Failed to delete R2 object', key, error);
   }
+}
+
+/** Deletes every photo a user uploaded, including ones never attached to an action. Throws on failure. */
+export async function deleteUserObjects(userId: string): Promise<void> {
+  if (!bucket) return;
+
+  let token: string | undefined;
+  do {
+    const page = await client.send(
+      new ListObjectsV2Command({
+        Bucket: bucket,
+        Prefix: `food/${userId}/`,
+        ContinuationToken: token,
+      }),
+    );
+    await Promise.all(
+      (page.Contents ?? []).map(({ Key }) =>
+        client.send(new DeleteObjectCommand({ Bucket: bucket, Key })),
+      ),
+    );
+    token = page.NextContinuationToken;
+  } while (token);
 }

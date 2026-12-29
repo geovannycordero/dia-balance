@@ -17,7 +17,7 @@ import {
 } from '@/lib/action-schemas';
 import { getBloodPressureCategory } from '@/lib/blood-pressure';
 import {
-  formatDateTimeDDMMYYYY,
+  formatDateTime,
   getCurrentLocalDateTime,
   localToUTC,
   utcToLocal,
@@ -613,7 +613,7 @@ export function DashboardClient({
                       </div>
                       <div className="flex flex-col items-end gap-1">
                         <p className="text-xs text-slate-500 dark:text-slate-500">
-                          {formatDateTimeDDMMYYYY(action.timestamp)}
+                          {formatDateTime(action.timestamp)}
                         </p>
                         <div className="flex gap-2">
                           <button

@@ -1,6 +1,7 @@
 'use client';
 
 import { Settings } from 'lucide-react';
+import { signOut } from 'next-auth/react';
 import { useState } from 'react';
 
 import type { UserPreferences } from '@/lib/user-preferences';
@@ -50,6 +51,7 @@ export function SettingsClient({
   const [name, setName] = useState(initialName);
   const [preferences, setPreferences] = useState<UserPreferences>(initialPreferences);
   const [isSaving, setIsSaving] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { addToast } = useToast();
 
@@ -81,6 +83,28 @@ export function SettingsClient({
       addToast(errorMessage, 'error');
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (
+      !window.confirm(
+        'Permanently delete your account, all your records and your photos? This cannot be undone.',
+      )
+    ) {
+      return;
+    }
+
+    setIsDeleting(true);
+    try {
+      const res = await fetch('/api/account', { method: 'DELETE' });
+      if (!res.ok) throw new Error('Delete failed');
+      // Also drops health records queued offline on this device
+      localStorage.clear();
+      await signOut({ callbackUrl: '/' });
+    } catch {
+      addToast('Could not delete your account. Please try again.', 'error');
+      setIsDeleting(false);
     }
   };
 
@@ -240,6 +264,22 @@ export function SettingsClient({
               {isSaving ? 'Saving...' : 'Save Settings'}
             </button>
           </div>
+
+          <section className="border-t border-slate-200 pt-6 dark:border-slate-800">
+            <h2 className="text-sm font-semibold">Delete account</h2>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+              Permanently deletes your account, records and photos. Export a PDF from Analytics
+              first if you want a copy.
+            </p>
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={isDeleting}
+              className="mt-3 rounded-xl border border-rose-300 px-4 py-2 text-sm font-medium text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-rose-800 dark:text-rose-300 dark:hover:bg-rose-950"
+            >
+              {isDeleting ? 'Deleting…' : 'Delete my account'}
+            </button>
+          </section>
         </div>
       </main>
     </>

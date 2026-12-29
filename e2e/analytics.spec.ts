@@ -43,7 +43,9 @@ test.describe('Analytics page', () => {
 
     const stats = page.locator('[data-testid="glucose-stats"]');
     await expect(stats.getByText('Average Glucose', { exact: true })).toBeVisible();
-    await expect(stats.getByText('Glucose Management Indicator (GMI)', { exact: true })).toBeVisible();
+    await expect(
+      stats.getByText('Glucose Management Indicator (GMI)', { exact: true }),
+    ).toBeVisible();
     await expect(stats.getByText('Glucose Variability (%CV)', { exact: true })).toBeVisible();
   });
 
@@ -60,7 +62,28 @@ test.describe('Analytics page', () => {
     await page.locator('[data-testid="glucose-patterns"]').waitFor({ timeout: 15_000 });
 
     await expect(page.locator('[data-testid="glucose-patterns"]')).toBeVisible();
+    // 14 days x 4 seeded readings
+    await expect(
+      page.locator('[data-testid="glucose-patterns"] .recharts-scatter-symbol'),
+    ).toHaveCount(56);
     await expect(page.getByText('Glucose Patterns')).toBeVisible();
+  });
+
+  test('insulin vs glucose chart draws every dose and reading', async ({ page }) => {
+    await page.selectOption('select', '14d');
+    // 14 seeded doses + 14 days x 4 readings
+    await expect(page.getByTestId('insulin-vs-glucose').locator('.recharts-line-dot')).toHaveCount(
+      70,
+      { timeout: 15_000 },
+    );
+  });
+
+  test('blood pressure vs glucose chart draws every reading', async ({ page }) => {
+    await page.selectOption('select', '14d');
+    // 14 seeded blood pressure readings + 14 days x 4 glucose readings
+    await expect(page.getByTestId('bp-vs-glucose').locator('.recharts-line-dot')).toHaveCount(70, {
+      timeout: 15_000,
+    });
   });
 
   test('insulin vs carbs section is visible', async ({ page }) => {

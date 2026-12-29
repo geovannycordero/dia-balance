@@ -34,10 +34,10 @@ function isApiRoute(pathname: string): boolean {
   return pathname.startsWith('/api/');
 }
 
-export default async function middleware(request: NextRequest) {
+export default async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
 
-  // Skip middleware for API routes (except auth which is handled by NextAuth)
+  // Skip API routes (except auth which is handled by NextAuth)
   if (isApiRoute(pathname)) {
     return NextResponse.next();
   }
@@ -47,11 +47,9 @@ export default async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // Handle root path redirect
-  if (pathname === '/') {
-    const token = await getValidToken(request);
-    const redirectUrl = token ? '/dashboard' : '/auth/signin';
-    return NextResponse.redirect(new URL(redirectUrl, request.url));
+  // Signed-in users skip the landing page
+  if (pathname === '/' && (await getValidToken(request))) {
+    return NextResponse.redirect(new URL('/dashboard', request.url));
   }
 
   // Protect dashboard and analytics routes

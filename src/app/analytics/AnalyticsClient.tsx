@@ -25,9 +25,10 @@ import type { UserPreferences } from '@/lib/user-preferences';
 import { ActionType } from '@/app/constants/action-types';
 import { RangePreset } from '@/app/constants/range-presets';
 import { Navigation } from '@/components/Navigation';
+import { describeCorrelation } from '@/lib/correlation';
 import {
-  formatDateDDMMYYYY,
-  formatDateTimeDDMMYYYY,
+  formatDate,
+  formatDateTime,
   localDateToUTCISO,
   localDateToUTCISOEndOfDay,
 } from '@/lib/date-utils';
@@ -38,11 +39,11 @@ type ZoneStat = { pct: number; timeMinutes: number };
 type AGPSlot = {
   slot: number;
   label: string;
-  p5: number;
-  p25: number;
-  p50: number;
-  p75: number;
-  p95: number;
+  p5: number | null;
+  p25: number | null;
+  p50: number | null;
+  p75: number | null;
+  p95: number | null;
 };
 
 type AnalyticsResponse = {
@@ -102,7 +103,7 @@ type AnalyticsResponse = {
     glucoseVariability: number;
     daysOfData: number;
   } | null;
-  agp: { slots: AGPSlot[]; hourlyAverages: { label: string; avg: number }[] } | null;
+  agp: { slots: AGPSlot[]; hourlyAverages: { label: string; avg: number | null }[] } | null;
   insights: string[];
 };
 
@@ -186,7 +187,11 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
 
   useEffect(() => {
     let cancelled = false;
-    const params = new URLSearchParams({ from: dateRange.from, to: dateRange.to });
+    const params = new URLSearchParams({
+      from: dateRange.from,
+      to: dateRange.to,
+      tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
 
     fetch(`/api/analytics?${params.toString()}`, { cache: 'no-store' })
       .then(async (res) => {
@@ -402,7 +407,7 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
     if (from && to) {
       const fromDate = new Date(from);
       const toDate = new Date(to);
-      return `${formatDateDDMMYYYY(fromDate)} to ${formatDateDDMMYYYY(toDate)}`;
+      return `${formatDate(fromDate)} to ${formatDate(toDate)}`;
     }
     switch (preset) {
       case RangePreset.TODAY:
@@ -429,7 +434,7 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
       data
         ? buildCarbsInsulinSmallMultiplesData(data.carbsByDay, data.insulinByDay).map((d) => ({
             ...d,
-            date: formatDateDDMMYYYY(d.date),
+            date: formatDate(d.date),
           }))
         : [],
     [data],
@@ -554,7 +559,7 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
               {/* ── Ambulatory Glucose Profile (AGP) ── */}
               {userPreferences.enabledAnalytics.agpChart &&
                 data.agp &&
-                data.agp.slots.some((s) => s.p50 > 0) && (
+                data.agp.slots.some((s) => s.p50 !== null) && (
                   <AnalyticsCard title="Ambulatory Glucose Profile (AGP)">
                     <p className="mb-2 text-xs italic text-slate-500 dark:text-slate-400">
                       Summary of glucose values from the report period — median (50%) and
@@ -579,7 +584,7 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
                   <ResponsiveContainer width="100%" height={220}>
                     <LineChart
                       data={data.dailyGlucoseSummary.map((d) => ({
-                        date: formatDateDDMMYYYY(d.date),
+                        date: formatDate(d.date),
                         avg: d.avg,
                         min: d.min,
                         max: d.max,
@@ -629,7 +634,11 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
                 >
                   {userPreferences.enabledAnalytics.insulinVsGlucose && (
                     <AnalyticsCard title="Insulin vs glucose">
-                      <ResponsiveContainer width="100%" height={220}>
+                      <ResponsiveContainer
+                        width="100%"
+                        height={220}
+                        data-testid="insulin-vs-glucose"
+                      >
                         <LineChart
                           data={mergeSeriesForDualAxis(
                             data.insulin.map((p) => ({
@@ -668,7 +677,9 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
                             name="Glucose (mg/dL)"
                             stroke="#38bdf8"
                             strokeWidth={2}
-                            dot={false}
+                            // Doses add points without a glucose value; don't let them break the line
+                            connectNulls
+                            dot={{ r: 2, fill: '#38bdf8' }}
                           />
                           <Line
                             yAxisId="right"
@@ -676,8 +687,10 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
                             dataKey="insulinUnits"
                             name="Insulin (units)"
                             stroke="#a855f7"
-                            strokeWidth={2}
-                            dot={false}
+                            // Doses are separate events, so draw dots with no line between them
+                            strokeWidth={0}
+                            dot={{ r: 3, fill: '#a855f7' }}
+                            legendType="circle"
                           />
                         </LineChart>
                       </ResponsiveContainer>
@@ -689,7 +702,7 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
                       <ResponsiveContainer width="100%" height={220}>
                         <BarChart
                           data={data.hydrationByDay.map((d) => ({
-                            date: formatDateDDMMYYYY(d.date),
+                            date: formatDate(d.date),
                             hydration: d.total,
                           }))}
                         >
@@ -782,14 +795,22 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
                         </div>
                         <div className="text-center">
                           <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                            {data.insulinCarbCorrelation.strength.charAt(0).toUpperCase() +
-                              data.insulinCarbCorrelation.strength.slice(1)}{' '}
-                            {data.insulinCarbCorrelation.direction} correlation
+                            {
+                              describeCorrelation(
+                                data.insulinCarbCorrelation,
+                                'Larger carb intake tends to coincide with larger insulin doses',
+                                'Larger carb intake tends to coincide with smaller insulin doses',
+                              ).title
+                            }
                           </p>
                           <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-                            {data.insulinCarbCorrelation.direction === 'positive'
-                              ? 'Larger carb intake tends to coincide with larger insulin doses'
-                              : 'Larger carb intake tends to coincide with smaller insulin doses'}
+                            {
+                              describeCorrelation(
+                                data.insulinCarbCorrelation,
+                                'Larger carb intake tends to coincide with larger insulin doses',
+                                'Larger carb intake tends to coincide with smaller insulin doses',
+                              ).text
+                            }
                           </p>
                         </div>
                         <div className="mt-2 rounded-lg bg-slate-100 p-3 dark:bg-slate-800">
@@ -821,7 +842,7 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
                       <ResponsiveContainer width="100%" height={220}>
                         <LineChart
                           data={data.sleep.map((s) => ({
-                            date: formatDateDDMMYYYY(s.timestamp),
+                            date: formatDate(s.timestamp),
                             hours: s.hours,
                             quality: s.quality ?? undefined,
                           }))}
@@ -857,7 +878,7 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
                       <ResponsiveContainer width="100%" height={220}>
                         <LineChart
                           data={data.weightTrend.map((w) => ({
-                            time: formatDateDDMMYYYY(w.timestamp),
+                            time: formatDate(w.timestamp),
                             value: w.value,
                           }))}
                         >
@@ -898,7 +919,7 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
                         <ResponsiveContainer width="100%" height={220}>
                           <LineChart
                             data={data.bloodPressure.map((p) => ({
-                              time: formatDateTimeDDMMYYYY(p.timestamp),
+                              time: formatDateTime(p.timestamp),
                               systolic: p.systolic,
                               diastolic: p.diastolic,
                             }))}
@@ -954,7 +975,7 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
                         <ResponsiveContainer width="100%" height={220}>
                           <LineChart
                             data={data.dailyBloodPressureSummary.map((d) => ({
-                              date: formatDateDDMMYYYY(d.date),
+                              date: formatDate(d.date),
                               systolicAvg: d.systolicAvg,
                               systolicMin: d.systolicMin,
                               systolicMax: d.systolicMax,
@@ -1039,7 +1060,7 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
                   >
                     {userPreferences.enabledAnalytics.bpVsGlucose && (
                       <AnalyticsCard title="Blood pressure vs glucose">
-                        <ResponsiveContainer width="100%" height={220}>
+                        <ResponsiveContainer width="100%" height={220} data-testid="bp-vs-glucose">
                           <LineChart
                             data={mergeSeriesForDualAxisBP(
                               data.bloodPressure.map((p) => ({
@@ -1078,7 +1099,9 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
                               name="Systolic BP (mm Hg)"
                               stroke="#ef4444"
                               strokeWidth={2}
-                              dot={false}
+                              // The two series rarely share a timestamp; don't let one break the other's line
+                              connectNulls
+                              dot={{ r: 2, fill: '#ef4444' }}
                             />
                             <Line
                               yAxisId="right"
@@ -1087,7 +1110,8 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
                               name="Glucose (mg/dL)"
                               stroke="#38bdf8"
                               strokeWidth={2}
-                              dot={false}
+                              connectNulls
+                              dot={{ r: 2, fill: '#38bdf8' }}
                             />
                           </LineChart>
                         </ResponsiveContainer>
@@ -1108,14 +1132,22 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
                             </div>
                             <div className="text-center">
                               <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                                {data.bpGlucoseCorrelation.strength.charAt(0).toUpperCase() +
-                                  data.bpGlucoseCorrelation.strength.slice(1)}{' '}
-                                {data.bpGlucoseCorrelation.direction} correlation
+                                {
+                                  describeCorrelation(
+                                    data.bpGlucoseCorrelation,
+                                    'Higher glucose tends to coincide with higher BP',
+                                    'Higher glucose tends to coincide with lower BP',
+                                  ).title
+                                }
                               </p>
                               <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-                                {data.bpGlucoseCorrelation.direction === 'positive'
-                                  ? 'Higher glucose tends to coincide with higher BP'
-                                  : 'Higher glucose tends to coincide with lower BP'}
+                                {
+                                  describeCorrelation(
+                                    data.bpGlucoseCorrelation,
+                                    'Higher glucose tends to coincide with higher BP',
+                                    'Higher glucose tends to coincide with lower BP',
+                                  ).text
+                                }
                               </p>
                             </div>
                             <div className="mt-2 rounded-lg bg-slate-100 p-3 dark:bg-slate-800">
@@ -1347,7 +1379,7 @@ function GlucoseStatsPanel({ stats }: GlucoseStatsPanelProps) {
 // ─── AGP Chart ──────────────────────────────────────────────────────────────
 
 type AGPChartProps = {
-  agp: { slots: AGPSlot[]; hourlyAverages: { label: string; avg: number }[] };
+  agp: { slots: AGPSlot[]; hourlyAverages: { label: string; avg: number | null }[] };
 };
 
 function AGPChart({ agp }: AGPChartProps) {
@@ -1357,8 +1389,8 @@ function AGPChart({ agp }: AGPChartProps) {
   const chartData = agp.slots.map((s) => ({
     ...s,
     // Recharts Area expects [low, high] for the band; use p5->p95 outer, p25->p75 inner
-    outerBand: [s.p5, s.p95] as [number, number],
-    innerBand: [s.p25, s.p75] as [number, number],
+    outerBand: s.p50 === null ? null : [s.p5, s.p95],
+    innerBand: s.p50 === null ? null : [s.p25, s.p75],
   }));
 
   return (
@@ -1372,7 +1404,7 @@ function AGPChart({ agp }: AGPChartProps) {
           >
             <p className="text-[10px] text-slate-400 dark:text-slate-500">{h.label}</p>
             <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-              {h.avg > 0 ? h.avg : '—'}
+              {h.avg ?? '—'}
             </p>
           </div>
         ))}
@@ -1439,7 +1471,8 @@ function AGPChart({ agp }: AGPChartProps) {
             dataKey="p50"
             stroke="#1d4ed8"
             strokeWidth={2.5}
-            dot={false}
+            // The line breaks where there are no readings, so isolated slots need a dot to show
+            dot={{ r: 2.5, fill: '#1d4ed8' }}
             name="Median (50%)"
           />
         </ComposedChart>
@@ -1519,7 +1552,13 @@ function GlucosePatternsChart({ readings }: GlucosePatternsProps) {
             }}
             tick={{ fontSize: 10 }}
           />
-          <YAxis domain={[40, 360]} tick={{ fontSize: 10 }} tickCount={8} />
+          <YAxis
+            type="number"
+            dataKey="y"
+            domain={[40, 360]}
+            tick={{ fontSize: 10 }}
+            tickCount={8}
+          />
           <Tooltip
             formatter={(val) => [`${val} mg/dL`, 'Glucose']}
             labelFormatter={(x) => {
@@ -1582,10 +1621,9 @@ function GlucosePatternsChart({ readings }: GlucosePatternsProps) {
               stroke="none"
               label={{
                 value: s.label,
-                position: 'insideBottom',
+                position: 'insideTop',
                 fontSize: 9,
                 fill: '#94a3b8',
-                dy: 18,
               }}
             />
           ))}
@@ -1623,12 +1661,12 @@ function mergeSeriesForDualAxis(
   const byTime = new Map<string, DualSeriesPoint>();
 
   insulin.forEach((p) => {
-    const label = formatDateTimeDDMMYYYY(p.time);
+    const label = formatDateTime(p.time);
     byTime.set(p.time, { time: p.time, label, insulinUnits: p.insulinUnits });
   });
 
   glucose.forEach((p) => {
-    const label = formatDateTimeDDMMYYYY(p.time);
+    const label = formatDateTime(p.time);
     const existing = byTime.get(p.time);
     if (existing) {
       existing.glucose = p.glucose;
@@ -1656,12 +1694,12 @@ function mergeSeriesForDualAxisBP(
   const byTime = new Map<string, DualSeriesPointBP>();
 
   bp.forEach((p) => {
-    const label = formatDateTimeDDMMYYYY(p.time);
+    const label = formatDateTime(p.time);
     byTime.set(p.time, { time: p.time, label, systolic: p.systolic, glucose: null });
   });
 
   glucose.forEach((p) => {
-    const label = formatDateTimeDDMMYYYY(p.time);
+    const label = formatDateTime(p.time);
     const existing = byTime.get(p.time);
     if (existing) {
       existing.glucose = p.glucose;
@@ -1681,7 +1719,7 @@ export function buildInsulinCarbScatterData(
   return pairs.map((p) => ({
     carbs: p.carbs,
     units: p.units,
-    label: formatDateTimeDDMMYYYY(p.timestamp),
+    label: formatDateTime(p.timestamp),
   }));
 }
 

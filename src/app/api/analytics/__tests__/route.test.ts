@@ -881,12 +881,59 @@ describe('/api/analytics', () => {
       expect(data.insights).toBeDefined();
       expect(Array.isArray(data.insights)).toBe(true);
       expect(data.insights.length).toBeGreaterThan(0);
-      // Should have insight about exercise and glucose
-      const exerciseInsight = data.insights.find((insight: string) => insight.includes('exercise'));
-      expect(exerciseInsight).toBeDefined();
+      // Having both data types is not evidence of a relationship, so none may be claimed
+      expect(data.insights.join(' ')).not.toMatch(/exercise|sleep|insulin/i);
       // Should have insight about weight change
       const weightInsight = data.insights.find((insight: string) => insight.includes('weight'));
       expect(weightInsight).toBeDefined();
+    });
+
+    it("groups readings by the user's time zone", async () => {
+      // 9:10 PM on Jan 1 in Chicago, already Jan 2 in UTC
+      const timestamp = new Date('2024-01-02T03:10:00Z');
+      mockPrisma.action.findMany.mockResolvedValue([
+        { id: '1', type: ActionType.BLOOD_GLUCOSE, timestamp, bloodGlucose: 120 },
+        { id: '2', type: ActionType.HYDRATION, timestamp, hydrationAmount: 500 },
+      ]);
+
+      const response = await GET(
+        new Request(
+          'http://localhost/api/analytics?from=2024-01-01&to=2024-01-07&tz=America/Chicago',
+        ),
+      );
+      const data = await response.json();
+
+      expect(data.agp.slots[42]).toMatchObject({ label: '9pm', p50: 120 });
+      expect(data.dailyGlucoseSummary[0].date).toBe('2024-01-01T00:00:00');
+      expect(data.hydrationByDay[0].date).toBe('2024-01-01T00:00:00');
+    });
+
+    it('rejects an invalid time zone', async () => {
+      const response = await GET(new Request('http://localhost/api/analytics?tz=Nope/Nowhere'));
+      expect(response.status).toBe(400);
+    });
+
+    it('returns null, not 0, for AGP slots without readings', async () => {
+      mockPrisma.action.findMany.mockResolvedValue([
+        {
+          id: '1',
+          userId: mockUserId,
+          type: ActionType.BLOOD_GLUCOSE,
+          timestamp: new Date(2024, 0, 1, 6, 10),
+          bloodGlucose: 120,
+        },
+      ]);
+
+      const response = await GET(
+        new Request('http://localhost/api/analytics?from=2024-01-01&to=2024-01-07'),
+      );
+      const { agp } = await response.json();
+
+      expect(agp.slots[12].p50).toBe(120);
+      expect(agp.slots.filter((s: { p50: number | null }) => s.p50 === null)).toHaveLength(47);
+      expect(agp.hourlyAverages.filter((h: { avg: number | null }) => h.avg === null)).toHaveLength(
+        11,
+      );
     });
 
     describe('insulin vs carbs', () => {

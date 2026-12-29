@@ -1,7 +1,18 @@
-import { PutObjectCommand, GetObjectCommand, DeleteObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+  PutObjectCommand,
+  GetObjectCommand,
+  DeleteObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
-import { buildFoodImageKey, getUploadUrl, getViewUrl, deleteObject, isOwnedFoodImageKey } from '../r2';
+import {
+  buildFoodImageKey,
+  getUploadUrl,
+  getViewUrl,
+  deleteObject,
+  isOwnedFoodImageKey,
+} from '../r2';
 
 jest.mock('@aws-sdk/client-s3', () => {
   const actual = jest.requireActual('@aws-sdk/client-s3');
@@ -96,5 +107,35 @@ describe('lib/r2', () => {
 
       await expect(deleteObject('food/user-123/abc.jpg')).resolves.toBeUndefined();
     });
+  });
+});
+
+describe('deleteUserObjects', () => {
+  it('deletes every object across pages and only under the user prefix', async () => {
+    process.env.R2_BUCKET_NAME = 'bucket';
+    const sent: { name: string; input: Record<string, unknown> }[] = [];
+    await jest.isolateModulesAsync(async () => {
+      const s3 = await import('@aws-sdk/client-s3');
+      (s3.S3Client as unknown as jest.Mock).mockImplementationOnce(() => ({
+        send: async (command: {
+          constructor: { name: string };
+          input: Record<string, unknown>;
+        }) => {
+          sent.push({ name: command.constructor.name, input: command.input });
+          if (command.constructor.name !== 'ListObjectsV2Command') return {};
+          return command.input.ContinuationToken
+            ? { Contents: [{ Key: 'food/u1/b.jpg' }] }
+            : { Contents: [{ Key: 'food/u1/a.jpg' }], NextContinuationToken: 'next' };
+        },
+      }));
+      await (await import('../r2')).deleteUserObjects('u1');
+    });
+
+    const lists = sent.filter((c) => c.name === 'ListObjectsV2Command');
+    expect(lists.map((c) => c.input.Prefix)).toEqual(['food/u1/', 'food/u1/']);
+    expect(sent.filter((c) => c.name === 'DeleteObjectCommand').map((c) => c.input.Key)).toEqual([
+      'food/u1/a.jpg',
+      'food/u1/b.jpg',
+    ]);
   });
 });
