@@ -31,7 +31,6 @@ const analytics = {
   dailyGlucoseSummary: [],
   dailyBloodPressureSummary: [],
   hydrationByDay: [],
-  weightTrend: [],
   carbsByDay: [],
   insulinByDay: [],
   totalCarbsInPeriod: 0,

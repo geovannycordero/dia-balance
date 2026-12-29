@@ -1,5 +1,13 @@
 import { NextResponse } from 'next/server';
 
+import type {
+  AGP,
+  AGPSlot,
+  Correlation,
+  GlucoseStats,
+  TimeInRanges,
+  ZoneStat,
+} from '@/lib/analytics';
 import type { Action } from '@prisma/client';
 
 import { ActionType } from '@/app/constants/action-types';
@@ -100,7 +108,7 @@ export async function GET(req: Request) {
     .map((a: Action) => ({
       timestamp: a.timestamp,
       value: a.weightValue as number,
-      unit: a.weightUnit ?? undefined,
+      unit: a.weightUnit ?? 'kg',
     }));
 
   const hydration = actions
@@ -148,7 +156,6 @@ export async function GET(req: Request) {
     })),
     clock,
   );
-  const weightTrend = summarizeWeight(weight);
   const carbsByDay = summarizeDailyTotals(
     food.map((f: { timestamp: Date; carbs: number }) => ({
       timestamp: f.timestamp,
@@ -204,7 +211,6 @@ export async function GET(req: Request) {
     dailyGlucoseSummary,
     dailyBloodPressureSummary,
     hydrationByDay,
-    weightTrend,
     carbsByDay,
     insulinByDay,
     totalCarbsInPeriod,
@@ -270,14 +276,6 @@ function summarizeDailyTotals(points: TimePoint[], clock: LocalClock) {
   return Array.from(byDay.values());
 }
 
-function summarizeWeight(points: { timestamp: Date; value: number; unit?: string | null }[]) {
-  return points.map((p) => ({
-    timestamp: p.timestamp,
-    value: p.value,
-    unit: p.unit ?? 'kg',
-  }));
-}
-
 function summarizeDailyBloodPressure(
   readings: { timestamp: Date; systolic: number; diastolic: number; category: string }[],
   clock: LocalClock,
@@ -337,7 +335,7 @@ function summarizeDailyBloodPressure(
 function calculateBPCorrelation(
   bpReadings: { timestamp: Date; systolic: number; diastolic: number }[],
   glucoseReadings: { timestamp: Date; value: number }[],
-): { coefficient: number; strength: string; direction: string } | null {
+): Correlation | null {
   if (bpReadings.length === 0 || glucoseReadings.length === 0) {
     return null;
   }
@@ -362,9 +360,7 @@ function calculateBPCorrelation(
 }
 
 /** Pearson correlation. Returns null below 3 pairs, which is too few to mean anything. */
-function correlate(
-  pairs: [number, number][],
-): { coefficient: number; strength: string; direction: string } | null {
+function correlate(pairs: [number, number][]): Correlation | null {
   const n = pairs.length;
   if (n < 3) return null;
 
@@ -439,15 +435,7 @@ function matchInsulinToCarbs(
   return pairs;
 }
 
-type ZoneStat = { pct: number; timeMinutes: number };
-
-function computeTimeInRanges(readings: { value: number }[]): {
-  veryLow: ZoneStat;
-  low: ZoneStat;
-  target: ZoneStat;
-  high: ZoneStat;
-  veryHigh: ZoneStat;
-} {
+function computeTimeInRanges(readings: { value: number }[]): TimeInRanges {
   const total = readings.length;
   if (total === 0) {
     const empty = { pct: 0, timeMinutes: 0 };
@@ -489,12 +477,7 @@ function computeTimeInRanges(readings: { value: number }[]): {
 function computeGlucoseStats(
   readings: { timestamp: Date; value: number }[],
   clock: LocalClock,
-): {
-  averageGlucose: number;
-  gmi: number;
-  glucoseVariability: number;
-  daysOfData: number;
-} {
+): GlucoseStats {
   if (readings.length === 0) {
     return { averageGlucose: 0, gmi: 0, glucoseVariability: 0, daysOfData: 0 };
   }
@@ -516,24 +499,7 @@ function computeGlucoseStats(
   };
 }
 
-type AGPSlot = {
-  slot: number;
-  label: string;
-  // null when the slot has no readings; 0 would chart as a dangerous low
-  p5: number | null;
-  p25: number | null;
-  p50: number | null;
-  p75: number | null;
-  p95: number | null;
-};
-
-function computeAGP(
-  readings: { timestamp: Date; value: number }[],
-  clock: LocalClock,
-): {
-  slots: AGPSlot[];
-  hourlyAverages: { label: string; avg: number | null }[];
-} {
+function computeAGP(readings: { timestamp: Date; value: number }[], clock: LocalClock): AGP {
   // Group readings into 48 half-hour slots (0 = 00:00, 1 = 00:30, ...)
   const buckets: number[][] = Array.from({ length: 48 }, () => []);
   for (const r of readings) {
@@ -576,10 +542,7 @@ function computeAGP(
     const startSlot = i * 4;
     const vals = buckets.slice(startSlot, startSlot + 4).flat();
     const avg = vals.length > 0 ? Math.round(vals.reduce((s, v) => s + v, 0) / vals.length) : null;
-    const h = i * 2;
-    const period = h < 12 ? 'am' : 'pm';
-    const h12 = h === 0 ? 12 : h > 12 ? h - 12 : h;
-    return { label: `${h12}${period}`, avg };
+    return { label: slotLabel(startSlot), avg };
   });
 
   return { slots, hourlyAverages };
@@ -595,8 +558,8 @@ type InsightContext = {
   bloodPressure: { timestamp: Date; systolic: number; diastolic: number; category: string }[];
   food: { timestamp: Date; carbs: number; description?: string }[];
   medicationCount: number;
-  bpGlucoseCorrelation: { coefficient: number; strength: string; direction: string } | null;
-  insulinCarbCorrelation: { coefficient: number; strength: string; direction: string } | null;
+  bpGlucoseCorrelation: Correlation | null;
+  insulinCarbCorrelation: Correlation | null;
 };
 
 function buildInsights(ctx: InsightContext) {

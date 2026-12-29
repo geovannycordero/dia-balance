@@ -1,30 +1,7 @@
 import {
   buildCarbsInsulinSmallMultiplesData,
   buildCsv,
-  buildInsulinCarbScatterData,
 } from '../AnalyticsClient';
-
-import { formatDateTime } from '@/lib/date-utils';
-
-describe('buildInsulinCarbScatterData', () => {
-  it('returns an empty array for no pairs', () => {
-    expect(buildInsulinCarbScatterData([])).toEqual([]);
-  });
-
-  it('maps carbs/units and formats a time label for each pair', () => {
-    const pairs = [
-      { timestamp: '2024-01-01T12:05:00Z', units: 6, carbs: 4 },
-      { timestamp: '2024-01-02T08:00:00Z', units: 3, carbs: 2.5 },
-    ];
-
-    const result = buildInsulinCarbScatterData(pairs);
-
-    expect(result).toEqual([
-      { carbs: 4, units: 6, label: formatDateTime(pairs[0].timestamp) },
-      { carbs: 2.5, units: 3, label: formatDateTime(pairs[1].timestamp) },
-    ]);
-  });
-});
 
 describe('buildCarbsInsulinSmallMultiplesData', () => {
   it('returns an empty array when there is no carbs or insulin data', () => {
@@ -87,7 +64,7 @@ describe('buildCsv', () => {
       insulin: [{ timestamp, units: 6, insulinType: 'Rapid' }],
       exercise: [{ timestamp, type: 'cardio', duration: 30, intensity: '3' }],
       sleep: [{ timestamp, hours: 7.5, quality: null }],
-      weightTrend: [{ timestamp, value: 80, unit: 'kg' }],
+      weight: [{ timestamp, value: 80, unit: 'kg' }],
       hydration: [{ timestamp, amount: 500 }],
       bloodPressure: [{ timestamp, systolic: 118, diastolic: 76, category: 'normal' }],
     }).split('\n');

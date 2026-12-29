@@ -17,6 +17,7 @@ import {
   ReferenceLine,
   Scatter,
   ZAxis,
+  type LineProps,
 } from 'recharts';
 
 import type { UserPreferences } from '@/lib/user-preferences';
@@ -25,98 +26,43 @@ import { ActionType } from '@/app/constants/action-types';
 import { RangePreset } from '@/app/constants/range-presets';
 import { Navigation } from '@/components/Navigation';
 import { useToast } from '@/components/ToastProvider';
+import {
+  formatMinutes,
+  type AGP,
+  type AnalyticsResponse,
+  type Correlation,
+  type GlucoseStats,
+  type TimeInRanges,
+} from '@/lib/analytics';
 import { describeCorrelation } from '@/lib/correlation';
 import {
   formatDate,
   formatDateTime,
   localDateToUTCISO,
   localDateToUTCISOEndOfDay,
+  utcToLocal,
 } from '@/lib/date-utils';
 import { exportToPDF } from '@/lib/export';
 import { svgToPng } from '@/lib/svg-to-png';
-
-type ZoneStat = { pct: number; timeMinutes: number };
-
-type AGPSlot = {
-  slot: number;
-  label: string;
-  p5: number | null;
-  p25: number | null;
-  p50: number | null;
-  p75: number | null;
-  p95: number | null;
-};
-
-type AnalyticsResponse = {
-  range: {
-    from: string;
-    to: string;
-  };
-  bloodGlucose: { timestamp: string; value: number; context?: string }[];
-  insulin: { timestamp: string; units: number; insulinType?: string }[];
-  exercise: { timestamp: string; type?: string; duration: number; intensity?: string }[];
-  sleep: { timestamp: string; hours: number; quality?: number | null }[];
-  weight: { timestamp: string; value: number; unit?: string | null }[];
-  hydration: { timestamp: string; amount: number }[];
-  bloodPressure: {
-    timestamp: string;
-    systolic: number;
-    diastolic: number;
-    category: string;
-  }[];
-  dailyGlucoseSummary: { date: string; avg: number; min: number; max: number; count: number }[];
-  dailyBloodPressureSummary: {
-    date: string;
-    systolicAvg: number;
-    systolicMin: number;
-    systolicMax: number;
-    systolicCount: number;
-    diastolicAvg: number;
-    diastolicMin: number;
-    diastolicMax: number;
-    diastolicCount: number;
-  }[];
-  hydrationByDay: { date: string; total: number }[];
-  weightTrend: { timestamp: string; value: number; unit?: string | null }[];
-  food: { timestamp: string; carbs: number; description?: string; notes?: string }[];
-  carbsByDay: { date: string; total: number }[];
-  insulinByDay: { date: string; total: number }[];
-  totalCarbsInPeriod: number;
-  insulinCarbPairs: {
-    timestamp: string;
-    units: number;
-    carbs: number;
-    insulinType?: string;
-    foodDescription?: string;
-  }[];
-  insulinCarbCorrelation: { coefficient: number; strength: string; direction: string } | null;
-  bpGlucoseCorrelation: { coefficient: number; strength: string; direction: string } | null;
-  timeInRanges: {
-    veryLow: ZoneStat;
-    low: ZoneStat;
-    target: ZoneStat;
-    high: ZoneStat;
-    veryHigh: ZoneStat;
-  } | null;
-  glucoseStats: {
-    averageGlucose: number;
-    gmi: number;
-    glucoseVariability: number;
-    daysOfData: number;
-  } | null;
-  agp: { slots: AGPSlot[]; hourlyAverages: { label: string; avg: number | null }[] } | null;
-  insights: string[];
-};
 
 type AnalyticsClientProps = {
   userPreferences: UserPreferences;
 };
 
-function fmtTime(minutes: number): string {
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  if (h === 0) return `${m}min`;
-  return m === 0 ? `${h}h` : `${h}h ${m}min`;
+// First and last day of each preset, in days before today
+const PRESETS: Record<RangePreset, { label: string; from: number; to: number }> = {
+  [RangePreset.TODAY]: { label: 'Today', from: 0, to: 0 },
+  [RangePreset.YESTERDAY]: { label: 'Yesterday', from: 1, to: 1 },
+  [RangePreset.LAST_7_DAYS]: { label: 'Last 7 days', from: 7, to: 0 },
+  [RangePreset.LAST_14_DAYS]: { label: 'Last 14 days', from: 14, to: 0 },
+  [RangePreset.LAST_30_DAYS]: { label: 'Last 30 days', from: 30, to: 0 },
+};
+
+/** The local date some days ago, as YYYY-MM-DD. */
+function localDate(daysAgo: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() - daysAgo);
+  return utcToLocal(date).slice(0, 10);
 }
 
 function getZoneColor(value: number): string {
@@ -137,50 +83,12 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
   const { addToast } = useToast();
 
   const dateRange = useMemo(() => {
-    if (from && to) {
-      return {
-        from: localDateToUTCISO(from),
-        to: localDateToUTCISOEndOfDay(to),
-      };
-    }
-
-    const today = new Date();
-    const todayStr = formatLocalDate(today);
-
-    if (preset === RangePreset.TODAY) {
-      return {
-        from: localDateToUTCISO(todayStr),
-        to: localDateToUTCISOEndOfDay(todayStr),
-      };
-    }
-
-    if (preset === RangePreset.YESTERDAY) {
-      const yesterday = new Date(today);
-      yesterday.setDate(yesterday.getDate() - 1);
-      const yesterdayStr = formatLocalDate(yesterday);
-      return {
-        from: localDateToUTCISO(yesterdayStr),
-        to: localDateToUTCISOEndOfDay(yesterdayStr),
-      };
-    }
-
-    const daysAgo =
-      preset === RangePreset.LAST_7_DAYS ? 7 : preset === RangePreset.LAST_14_DAYS ? 14 : 30;
-    const startDate = new Date(today);
-    startDate.setDate(startDate.getDate() - daysAgo);
-    const startDateStr = formatLocalDate(startDate);
+    const days = PRESETS[preset];
     return {
-      from: localDateToUTCISO(startDateStr),
-      to: localDateToUTCISOEndOfDay(todayStr),
+      from: localDateToUTCISO(from && to ? from : localDate(days.from)),
+      to: localDateToUTCISOEndOfDay(from && to ? to : localDate(days.to)),
     };
   }, [preset, from, to]);
-
-  function formatLocalDate(date: Date): string {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-  }
 
   // Loading is derived from which range last finished, so the effect only sets state in async callbacks
   const rangeKey = `${dateRange.from}|${dateRange.to}`;
@@ -247,32 +155,11 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
     exportToPDF(data, agpChart);
   };
 
-  const presetLabel = useMemo(() => {
-    if (from && to) {
-      const fromDate = new Date(from);
-      const toDate = new Date(to);
-      return `${formatDate(fromDate)} to ${formatDate(toDate)}`;
-    }
-    switch (preset) {
-      case RangePreset.TODAY:
-        return 'Today';
-      case RangePreset.YESTERDAY:
-        return 'Yesterday';
-      case RangePreset.LAST_7_DAYS:
-        return 'Last 7 days';
-      case RangePreset.LAST_14_DAYS:
-        return 'Last 14 days';
-      case RangePreset.LAST_30_DAYS:
-        return 'Last 30 days';
-      default:
-        return '';
-    }
-  }, [preset, from, to]);
+  const presetLabel =
+    from && to
+      ? `${formatDate(dateRange.from)} to ${formatDate(dateRange.to)}`
+      : PRESETS[preset].label;
 
-  const insulinCarbScatterData = useMemo(
-    () => (data ? buildInsulinCarbScatterData(data.insulinCarbPairs) : []),
-    [data],
-  );
   const carbsInsulinByDayData = useMemo(
     () =>
       data
@@ -314,11 +201,11 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
                     setTo(null);
                   }}
                 >
-                  <option value={RangePreset.TODAY}>Today</option>
-                  <option value={RangePreset.YESTERDAY}>Yesterday</option>
-                  <option value={RangePreset.LAST_7_DAYS}>Last 7 days</option>
-                  <option value={RangePreset.LAST_14_DAYS}>Last 14 days</option>
-                  <option value={RangePreset.LAST_30_DAYS}>Last 30 days</option>
+                  {Object.entries(PRESETS).map(([value, { label }]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div className="flex items-center gap-2">
@@ -425,43 +312,20 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
               {/* ── Daily Glucose Summary ── */}
               {userPreferences.enabledAnalytics.dailyGlucoseSummary && (
                 <AnalyticsCard title="Daily glucose summary">
-                  <ResponsiveContainer width="100%" height={220}>
-                    <LineChart
-                      data={data.dailyGlucoseSummary.map((d) => ({
-                        date: formatDate(d.date),
-                        avg: d.avg,
-                        min: d.min,
-                        max: d.max,
-                      }))}
-                    >
-                      <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                      <XAxis dataKey="date" tick={{ fontSize: 10 }} />
-                      <YAxis tick={{ fontSize: 10 }} />
-                      <Tooltip />
-                      <Legend />
-                      <Line
-                        type="monotone"
-                        dataKey="min"
-                        stroke="#22c55e"
-                        strokeWidth={1.5}
-                        dot={false}
-                      />
-                      <Line
-                        type="monotone"
-                        dataKey="avg"
-                        stroke="#38bdf8"
-                        strokeWidth={2}
-                        dot={false}
-                      />
-                      <Line
-                        type="monotone"
-                        dataKey="max"
-                        stroke="#f97316"
-                        strokeWidth={1.5}
-                        dot={false}
-                      />
-                    </LineChart>
-                  </ResponsiveContainer>
+                  <TrendChart
+                    data={data.dailyGlucoseSummary.map((d) => ({
+                      date: formatDate(d.date),
+                      avg: d.avg,
+                      min: d.min,
+                      max: d.max,
+                    }))}
+                    xKey="date"
+                    lines={[
+                      { dataKey: 'min', stroke: '#22c55e', strokeWidth: 1.5 },
+                      { dataKey: 'avg', stroke: '#38bdf8' },
+                      { dataKey: 'max', stroke: '#f97316', strokeWidth: 1.5 },
+                    ]}
+                  />
                 </AnalyticsCard>
               )}
 
@@ -576,7 +440,7 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
                       Total carbs in this period: {data.totalCarbsInPeriod}
                     </p>
                     <ResponsiveContainer width="100%" height={200}>
-                      <ComposedChart data={insulinCarbScatterData}>
+                      <ComposedChart data={data.insulinCarbPairs}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
                         <XAxis
                           type="number"
@@ -593,7 +457,7 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
                           label={{ value: 'Units', angle: -90, position: 'insideLeft' }}
                         />
                         <Tooltip cursor={{ strokeDasharray: '3 3' }} />
-                        <Scatter data={insulinCarbScatterData} fill="#38bdf8" />
+                        <Scatter data={data.insulinCarbPairs} fill="#38bdf8" />
                       </ComposedChart>
                     </ResponsiveContainer>
                   </AnalyticsCard>
@@ -627,45 +491,12 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
                   </AnalyticsCard>
 
                   {data.insulinCarbCorrelation && (
-                    <AnalyticsCard title="Insulin-carb correlation">
-                      <div className="flex h-[220px] flex-col justify-center gap-3">
-                        <div className="text-center">
-                          <p className="text-3xl font-bold text-slate-900 dark:text-slate-100">
-                            r = {data.insulinCarbCorrelation.coefficient.toFixed(2)}
-                          </p>
-                          <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-                            Pearson correlation coefficient
-                          </p>
-                        </div>
-                        <div className="text-center">
-                          <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                            {
-                              describeCorrelation(
-                                data.insulinCarbCorrelation,
-                                'Larger carb intake tends to coincide with larger insulin doses',
-                                'Larger carb intake tends to coincide with smaller insulin doses',
-                              ).title
-                            }
-                          </p>
-                          <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-                            {
-                              describeCorrelation(
-                                data.insulinCarbCorrelation,
-                                'Larger carb intake tends to coincide with larger insulin doses',
-                                'Larger carb intake tends to coincide with smaller insulin doses',
-                              ).text
-                            }
-                          </p>
-                        </div>
-                        <div className="mt-2 rounded-lg bg-slate-100 p-3 dark:bg-slate-800">
-                          <p className="text-xs text-slate-600 dark:text-slate-400">
-                            <strong>Interpretation:</strong> Correlation strength is considered{' '}
-                            <strong>weak</strong> if |r| &lt; 0.4, <strong>moderate</strong> if 0.4
-                            ≤ |r| &lt; 0.7, and <strong>strong</strong> if |r| ≥ 0.7.
-                          </p>
-                        </div>
-                      </div>
-                    </AnalyticsCard>
+                    <CorrelationCard
+                      title="Insulin-carb correlation"
+                      correlation={data.insulinCarbCorrelation}
+                      positive="Larger carb intake tends to coincide with larger insulin doses"
+                      negative="Larger carb intake tends to coincide with smaller insulin doses"
+                    />
                   )}
                 </section>
               )}
@@ -683,64 +514,31 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
                 >
                   {userPreferences.enabledAnalytics.sleepGlucose && (
                     <AnalyticsCard title="Sleep & glucose stability">
-                      <ResponsiveContainer width="100%" height={220}>
-                        <LineChart
-                          data={data.sleep.map((s) => ({
-                            date: formatDate(s.timestamp),
-                            hours: s.hours,
-                            quality: s.quality ?? undefined,
-                          }))}
-                        >
-                          <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                          <XAxis dataKey="date" tick={{ fontSize: 10 }} />
-                          <YAxis tick={{ fontSize: 10 }} />
-                          <Tooltip />
-                          <Legend />
-                          <Line
-                            type="monotone"
-                            dataKey="hours"
-                            name="Hours slept"
-                            stroke="#38bdf8"
-                            strokeWidth={2}
-                            dot={false}
-                          />
-                          <Line
-                            type="monotone"
-                            dataKey="quality"
-                            name="Quality (1-5)"
-                            stroke="#f97316"
-                            strokeWidth={2}
-                            dot={false}
-                          />
-                        </LineChart>
-                      </ResponsiveContainer>
+                      <TrendChart
+                        data={data.sleep.map((s) => ({
+                          date: formatDate(s.timestamp),
+                          hours: s.hours,
+                          quality: s.quality ?? undefined,
+                        }))}
+                        xKey="date"
+                        lines={[
+                          { dataKey: 'hours', name: 'Hours slept', stroke: '#38bdf8' },
+                          { dataKey: 'quality', name: 'Quality (1-5)', stroke: '#f97316' },
+                        ]}
+                      />
                     </AnalyticsCard>
                   )}
 
                   {userPreferences.enabledAnalytics.weightTrend && (
                     <AnalyticsCard title="Weight trend">
-                      <ResponsiveContainer width="100%" height={220}>
-                        <LineChart
-                          data={data.weightTrend.map((w) => ({
-                            time: formatDate(w.timestamp),
-                            value: w.value,
-                          }))}
-                        >
-                          <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                          <XAxis dataKey="time" tick={{ fontSize: 10 }} />
-                          <YAxis tick={{ fontSize: 10 }} />
-                          <Tooltip />
-                          <Legend />
-                          <Line
-                            type="monotone"
-                            dataKey="value"
-                            name="Weight"
-                            stroke="#e5e7eb"
-                            strokeWidth={2}
-                            dot={false}
-                          />
-                        </LineChart>
-                      </ResponsiveContainer>
+                      <TrendChart
+                        data={data.weight.map((w) => ({
+                          time: formatDate(w.timestamp),
+                          value: w.value,
+                        }))}
+                        xKey="time"
+                        lines={[{ dataKey: 'value', name: 'Weight', stroke: '#e5e7eb' }]}
+                      />
                     </AnalyticsCard>
                   )}
                 </section>
@@ -760,129 +558,79 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
                   >
                     {userPreferences.enabledAnalytics.bloodPressureTrend && (
                       <AnalyticsCard title="Blood pressure trend">
-                        <ResponsiveContainer width="100%" height={220}>
-                          <LineChart
-                            data={data.bloodPressure.map((p) => ({
-                              time: formatDateTime(p.timestamp),
-                              systolic: p.systolic,
-                              diastolic: p.diastolic,
-                            }))}
-                          >
-                            <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                            <XAxis dataKey="time" tick={{ fontSize: 10 }} />
-                            <YAxis tick={{ fontSize: 10 }} />
-                            <Tooltip />
-                            <Legend />
-                            <Line
-                              type="monotone"
-                              dataKey="systolic"
-                              name="Systolic (mm Hg)"
-                              stroke="#ef4444"
-                              strokeWidth={2}
-                              dot={false}
-                            />
-                            <Line
-                              type="monotone"
-                              dataKey="diastolic"
-                              name="Diastolic (mm Hg)"
-                              stroke="#f97316"
-                              strokeWidth={2}
-                              dot={false}
-                            />
-                            <Line
-                              type="monotone"
-                              dataKey={() => 120}
-                              name="Normal systolic"
-                              stroke="#22c55e"
-                              strokeWidth={1}
-                              strokeDasharray="5 5"
-                              dot={false}
-                              legendType="none"
-                            />
-                            <Line
-                              type="monotone"
-                              dataKey={() => 80}
-                              name="Normal diastolic"
-                              stroke="#22c55e"
-                              strokeWidth={1}
-                              strokeDasharray="5 5"
-                              dot={false}
-                              legendType="none"
-                            />
-                          </LineChart>
-                        </ResponsiveContainer>
+                        <TrendChart
+                          data={data.bloodPressure.map((p) => ({
+                            time: formatDateTime(p.timestamp),
+                            systolic: p.systolic,
+                            diastolic: p.diastolic,
+                          }))}
+                          xKey="time"
+                          lines={[
+                            { dataKey: 'systolic', name: 'Systolic (mm Hg)', stroke: '#ef4444' },
+                            { dataKey: 'diastolic', name: 'Diastolic (mm Hg)', stroke: '#f97316' },
+                            {
+                              dataKey: () => 120,
+                              name: 'Normal systolic',
+                              stroke: '#22c55e',
+                              strokeWidth: 1,
+                              strokeDasharray: '5 5',
+                              legendType: 'none',
+                            },
+                            {
+                              dataKey: () => 80,
+                              name: 'Normal diastolic',
+                              stroke: '#22c55e',
+                              strokeWidth: 1,
+                              strokeDasharray: '5 5',
+                              legendType: 'none',
+                            },
+                          ]}
+                        />
                       </AnalyticsCard>
                     )}
 
                     {userPreferences.enabledAnalytics.dailyBloodPressureSummary && (
                       <AnalyticsCard title="Daily blood pressure summary">
-                        <ResponsiveContainer width="100%" height={220}>
-                          <LineChart
-                            data={data.dailyBloodPressureSummary.map((d) => ({
-                              date: formatDate(d.date),
-                              systolicAvg: d.systolicAvg,
-                              systolicMin: d.systolicMin,
-                              systolicMax: d.systolicMax,
-                              diastolicAvg: d.diastolicAvg,
-                              diastolicMin: d.diastolicMin,
-                              diastolicMax: d.diastolicMax,
-                            }))}
-                          >
-                            <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                            <XAxis dataKey="date" tick={{ fontSize: 10 }} />
-                            <YAxis tick={{ fontSize: 10 }} />
-                            <Tooltip />
-                            <Legend />
-                            <Line
-                              type="monotone"
-                              dataKey="systolicMin"
-                              stroke="#ef4444"
-                              strokeWidth={1.5}
-                              dot={false}
-                              name="Systolic min"
-                            />
-                            <Line
-                              type="monotone"
-                              dataKey="systolicAvg"
-                              stroke="#ef4444"
-                              strokeWidth={2}
-                              dot={false}
-                              name="Systolic avg"
-                            />
-                            <Line
-                              type="monotone"
-                              dataKey="systolicMax"
-                              stroke="#ef4444"
-                              strokeWidth={1.5}
-                              dot={false}
-                              name="Systolic max"
-                            />
-                            <Line
-                              type="monotone"
-                              dataKey="diastolicMin"
-                              stroke="#f97316"
-                              strokeWidth={1.5}
-                              dot={false}
-                              name="Diastolic min"
-                            />
-                            <Line
-                              type="monotone"
-                              dataKey="diastolicAvg"
-                              stroke="#f97316"
-                              strokeWidth={2}
-                              dot={false}
-                              name="Diastolic avg"
-                            />
-                            <Line
-                              type="monotone"
-                              dataKey="diastolicMax"
-                              stroke="#f97316"
-                              strokeWidth={1.5}
-                              dot={false}
-                              name="Diastolic max"
-                            />
-                          </LineChart>
-                        </ResponsiveContainer>
+                        <TrendChart
+                          data={data.dailyBloodPressureSummary.map((d) => ({
+                            date: formatDate(d.date),
+                            systolicAvg: d.systolicAvg,
+                            systolicMin: d.systolicMin,
+                            systolicMax: d.systolicMax,
+                            diastolicAvg: d.diastolicAvg,
+                            diastolicMin: d.diastolicMin,
+                            diastolicMax: d.diastolicMax,
+                          }))}
+                          xKey="date"
+                          lines={[
+                            {
+                              dataKey: 'systolicMin',
+                              stroke: '#ef4444',
+                              strokeWidth: 1.5,
+                              name: 'Systolic min',
+                            },
+                            { dataKey: 'systolicAvg', stroke: '#ef4444', name: 'Systolic avg' },
+                            {
+                              dataKey: 'systolicMax',
+                              stroke: '#ef4444',
+                              strokeWidth: 1.5,
+                              name: 'Systolic max',
+                            },
+                            {
+                              dataKey: 'diastolicMin',
+                              stroke: '#f97316',
+                              strokeWidth: 1.5,
+                              name: 'Diastolic min',
+                            },
+                            { dataKey: 'diastolicAvg', stroke: '#f97316', name: 'Diastolic avg' },
+                            {
+                              dataKey: 'diastolicMax',
+                              stroke: '#f97316',
+                              strokeWidth: 1.5,
+                              name: 'Diastolic max',
+                            },
+                          ]}
+                        />
                       </AnalyticsCard>
                     )}
                   </section>
@@ -964,45 +712,12 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
 
                     {data.bpGlucoseCorrelation &&
                       userPreferences.enabledAnalytics.correlationAnalysis && (
-                        <AnalyticsCard title="Correlation analysis">
-                          <div className="flex h-[220px] flex-col justify-center gap-3">
-                            <div className="text-center">
-                              <p className="text-3xl font-bold text-slate-900 dark:text-slate-100">
-                                r = {data.bpGlucoseCorrelation.coefficient.toFixed(2)}
-                              </p>
-                              <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-                                Pearson correlation coefficient
-                              </p>
-                            </div>
-                            <div className="text-center">
-                              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                                {
-                                  describeCorrelation(
-                                    data.bpGlucoseCorrelation,
-                                    'Higher glucose tends to coincide with higher BP',
-                                    'Higher glucose tends to coincide with lower BP',
-                                  ).title
-                                }
-                              </p>
-                              <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-                                {
-                                  describeCorrelation(
-                                    data.bpGlucoseCorrelation,
-                                    'Higher glucose tends to coincide with higher BP',
-                                    'Higher glucose tends to coincide with lower BP',
-                                  ).text
-                                }
-                              </p>
-                            </div>
-                            <div className="mt-2 rounded-lg bg-slate-100 p-3 dark:bg-slate-800">
-                              <p className="text-xs text-slate-600 dark:text-slate-400">
-                                <strong>Interpretation:</strong> Correlation strength is considered{' '}
-                                <strong>weak</strong> if |r| &lt; 0.4, <strong>moderate</strong> if
-                                0.4 ≤ |r| &lt; 0.7, and <strong>strong</strong> if |r| ≥ 0.7.
-                              </p>
-                            </div>
-                          </div>
-                        </AnalyticsCard>
+                        <CorrelationCard
+                          title="Correlation analysis"
+                          correlation={data.bpGlucoseCorrelation}
+                          positive="Higher glucose tends to coincide with higher BP"
+                          negative="Higher glucose tends to coincide with lower BP"
+                        />
                       )}
                   </section>
                 )}
@@ -1038,11 +753,7 @@ export function AnalyticsClient({ userPreferences }: AnalyticsClientProps) {
 
 // ─── Time in Ranges Chart ───────────────────────────────────────────────────
 
-type TIRProps = {
-  tir: { veryLow: ZoneStat; low: ZoneStat; target: ZoneStat; high: ZoneStat; veryHigh: ZoneStat };
-};
-
-function TimeInRangesChart({ tir }: TIRProps) {
+function TimeInRangesChart({ tir }: { tir: TimeInRanges }) {
   const zones = [
     {
       key: 'veryHigh',
@@ -1108,7 +819,7 @@ function TimeInRangesChart({ tir }: TIRProps) {
                   {z.stat.pct}%
                 </span>
                 <span className="ml-1 text-[10px] text-slate-500 dark:text-slate-400">
-                  ({fmtTime(z.stat.timeMinutes)})
+                  ({formatMinutes(z.stat.timeMinutes)})
                 </span>
               </div>
             </div>
@@ -1147,11 +858,7 @@ function TimeInRangesChart({ tir }: TIRProps) {
 
 // ─── Glucose Statistics Panel ───────────────────────────────────────────────
 
-type GlucoseStatsPanelProps = {
-  stats: { averageGlucose: number; gmi: number; glucoseVariability: number; daysOfData: number };
-};
-
-function GlucoseStatsPanel({ stats }: GlucoseStatsPanelProps) {
+function GlucoseStatsPanel({ stats }: { stats: GlucoseStats }) {
   const cvOk = stats.glucoseVariability <= 36;
   const avgOk = stats.averageGlucose <= 154;
   const gmiOk = stats.gmi <= 7.0;
@@ -1222,11 +929,7 @@ function GlucoseStatsPanel({ stats }: GlucoseStatsPanelProps) {
 
 // ─── AGP Chart ──────────────────────────────────────────────────────────────
 
-type AGPChartProps = {
-  agp: { slots: AGPSlot[]; hourlyAverages: { label: string; avg: number | null }[] };
-};
-
-function AGPChart({ agp }: AGPChartProps) {
+function AGPChart({ agp }: { agp: AGP }) {
   // Show labels every 6 slots (3 hours), starting from slot 0
   const tickSlots = new Set([0, 6, 12, 18, 24, 30, 36, 42, 47]);
 
@@ -1520,7 +1223,7 @@ const CSV_COLUMNS = [
 
 type CsvData = Pick<
   AnalyticsResponse,
-  'bloodGlucose' | 'insulin' | 'exercise' | 'sleep' | 'weightTrend' | 'hydration' | 'bloodPressure'
+  'bloodGlucose' | 'insulin' | 'exercise' | 'sleep' | 'weight' | 'hydration' | 'bloodPressure'
 >;
 
 export function buildCsv(data: CsvData): string {
@@ -1549,7 +1252,7 @@ export function buildCsv(data: CsvData): string {
       sleepHours: r.hours,
       sleepQuality: r.quality,
     })),
-    ...data.weightTrend.map((r) => ({
+    ...data.weight.map((r) => ({
       type: ActionType.WEIGHT,
       timestamp: r.timestamp,
       weightValue: r.value,
@@ -1571,16 +1274,6 @@ export function buildCsv(data: CsvData): string {
   return [CSV_COLUMNS, ...rows.map((row) => CSV_COLUMNS.map((column) => row[column] ?? ''))]
     .map((cells) => cells.join(','))
     .join('\n');
-}
-
-export function buildInsulinCarbScatterData(
-  pairs: { timestamp: string; units: number; carbs: number }[],
-): { carbs: number; units: number; label: string }[] {
-  return pairs.map((p) => ({
-    carbs: p.carbs,
-    units: p.units,
-    label: formatDateTime(p.timestamp),
-  }));
 }
 
 type CarbsInsulinByDayPoint = { date: string; carbs: number; insulinUnits: number };
@@ -1610,6 +1303,70 @@ export function buildCarbsInsulinSmallMultiplesData(
 
   return Array.from(byDay.values()).sort(
     (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime(),
+  );
+}
+
+type TrendChartProps = {
+  data: Record<string, unknown>[];
+  xKey: string;
+  lines: Pick<
+    LineProps,
+    'dataKey' | 'name' | 'stroke' | 'strokeWidth' | 'strokeDasharray' | 'legendType'
+  >[];
+};
+
+function TrendChart({ data, xKey, lines }: TrendChartProps) {
+  return (
+    <ResponsiveContainer width="100%" height={220}>
+      <LineChart data={data}>
+        <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+        <XAxis dataKey={xKey} tick={{ fontSize: 10 }} />
+        <YAxis tick={{ fontSize: 10 }} />
+        <Tooltip />
+        <Legend />
+        {lines.map((line, i) => (
+          <Line key={i} type="monotone" strokeWidth={2} dot={false} {...line} />
+        ))}
+      </LineChart>
+    </ResponsiveContainer>
+  );
+}
+
+type CorrelationCardProps = {
+  title: string;
+  correlation: Correlation;
+  positive: string;
+  negative: string;
+};
+
+function CorrelationCard({ title, correlation, positive, negative }: CorrelationCardProps) {
+  const description = describeCorrelation(correlation, positive, negative);
+  return (
+    <AnalyticsCard title={title}>
+      <div className="flex h-[220px] flex-col justify-center gap-3">
+        <div className="text-center">
+          <p className="text-3xl font-bold text-slate-900 dark:text-slate-100">
+            r = {correlation.coefficient.toFixed(2)}
+          </p>
+          <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+            Pearson correlation coefficient
+          </p>
+        </div>
+        <div className="text-center">
+          <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            {description.title}
+          </p>
+          <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">{description.text}</p>
+        </div>
+        <div className="mt-2 rounded-lg bg-slate-100 p-3 dark:bg-slate-800">
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            <strong>Interpretation:</strong> Correlation strength is considered{' '}
+            <strong>weak</strong> if |r| &lt; 0.4, <strong>moderate</strong> if 0.4 ≤ |r| &lt; 0.7,
+            and <strong>strong</strong> if |r| ≥ 0.7.
+          </p>
+        </div>
+      </div>
+    </AnalyticsCard>
   );
 }
 

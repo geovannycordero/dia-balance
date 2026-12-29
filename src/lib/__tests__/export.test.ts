@@ -297,3 +297,54 @@ describe('exportToPDF — AGP page', () => {
     expect(mockSave).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('exportToPDF — layout', () => {
+  const timestamp = '2024-01-01T10:00:00Z';
+  const correlation = { coefficient: 0.8, strength: 'strong', direction: 'positive' };
+  const everything = {
+    ...baseData,
+    bloodGlucose: [{ timestamp, value: 120 }],
+    bloodPressure: [{ timestamp, systolic: 120, diastolic: 80, category: 'normal' }],
+    bpGlucoseCorrelation: correlation,
+    insulin: [{ timestamp, units: 10 }],
+    insights: ['Keep going'],
+  };
+
+  it('draws the sections in order', () => {
+    exportToPDF(everything);
+
+    const titles = [
+      'Dia Balance - Analytics Report',
+      'Summary Statistics',
+      'Blood Glucose Readings',
+      'Blood Pressure Readings',
+      'Blood Pressure & Glucose Correlation',
+      'Insulin Doses',
+      'Insights',
+    ];
+    const drawn = mockText.mock.calls.map(([text]) => text).filter((t) => titles.includes(t));
+    expect(drawn).toEqual(titles);
+    expect(mockAddPage).not.toHaveBeenCalled();
+  });
+
+  it('starts a section on a new page when the current one is nearly full', () => {
+    mockAutoTable.mockImplementation(() => {
+      // Runs before the mock resets finalY, so replace the table with a getter that stays put
+      Object.defineProperty(mockDoc, 'lastAutoTable', {
+        configurable: true,
+        get: () => ({ finalY: 280 }),
+        set: () => {},
+      });
+    });
+    exportToPDF(everything);
+    Object.defineProperty(mockDoc, 'lastAutoTable', {
+      configurable: true,
+      writable: true,
+      value: { finalY: 50 },
+    });
+    mockAutoTable.mockReset();
+
+    // Glucose, blood pressure, correlation, insulin and insights. The correlation leaves room.
+    expect(mockAddPage).toHaveBeenCalledTimes(4);
+  });
+});
