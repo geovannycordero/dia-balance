@@ -1,41 +1,21 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 
-export function useOnlineStatus() {
-  // Always start with false to match server-side rendering (no navigator on server)
-  // This prevents hydration mismatch
-  const [isOnline, setIsOnline] = useState(false);
+function subscribe(onChange: () => void) {
+  window.addEventListener('online', onChange);
+  window.addEventListener('offline', onChange);
+  return () => {
+    window.removeEventListener('online', onChange);
+    window.removeEventListener('offline', onChange);
+  };
+}
 
-  const timeoutExecutedRef = useRef(false);
-
-  useEffect(() => {
-    // Update state only through event handlers or async callbacks, not synchronously
-    const handleOnline = () => setIsOnline(true);
-    const handleOffline = () => setIsOnline(false);
-
-    // Reset the flag for this effect run
-    timeoutExecutedRef.current = false;
-
-    // Set initial value after mount using setTimeout to defer execution to next event loop tick
-    // This prevents hydration mismatch by ensuring state update happens after hydration
-    const timeoutId = setTimeout(() => {
-      timeoutExecutedRef.current = true;
-      setIsOnline(navigator.onLine);
-    }, 0);
-
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-
-    return () => {
-      // Only cancel timeout if it hasn't executed yet
-      if (!timeoutExecutedRef.current) {
-        clearTimeout(timeoutId);
-      }
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
-  }, []);
-
-  return isOnline;
+/** Whether the browser is online. False on the server and during hydration. */
+export function useOnlineStatus(): boolean {
+  return useSyncExternalStore(
+    subscribe,
+    () => navigator.onLine,
+    () => false,
+  );
 }

@@ -1,77 +1,18 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { getToken } from 'next-auth/jwt';
 
-async function getValidToken(request: NextRequest) {
-  const token = await getToken({
-    req: request,
-    secret: process.env.NEXTAUTH_SECRET,
-  });
-
-  if (!token) return null;
-
-  const { exp } = token as { exp?: number };
-  const now = Math.floor(Date.now() / 1000);
-  if (exp && exp < now) return null;
-
-  return token;
-}
-
-function redirectToSignin(request: NextRequest) {
-  return NextResponse.redirect(new URL('/auth/signin', request.url));
-}
-
-function isProtectedPath(pathname: string): boolean {
-  const protectedPaths = ['/dashboard', '/analytics'];
-  return protectedPaths.some((path) => pathname.startsWith(path));
-}
-
-function isPublicPath(pathname: string): boolean {
-  const publicPaths = ['/auth/signin', '/auth/error', '/auth/verify-request'];
-  return publicPaths.some((path) => pathname.startsWith(path));
-}
-
-function isApiRoute(pathname: string): boolean {
-  return pathname.startsWith('/api/');
-}
-
 export default async function proxy(request: NextRequest) {
-  const pathname = request.nextUrl.pathname;
-
-  // Skip API routes (except auth which is handled by NextAuth)
-  if (isApiRoute(pathname)) {
-    return NextResponse.next();
-  }
-
-  // Allow public paths
-  if (isPublicPath(pathname)) {
-    return NextResponse.next();
-  }
+  // Null when the token is missing, invalid or expired
+  const token = await getToken({ req: request, secret: process.env.NEXTAUTH_SECRET });
 
   // Signed-in users skip the landing page
-  if (pathname === '/' && (await getValidToken(request))) {
-    return NextResponse.redirect(new URL('/dashboard', request.url));
+  if (request.nextUrl.pathname === '/') {
+    return token ? NextResponse.redirect(new URL('/dashboard', request.url)) : NextResponse.next();
   }
 
-  // Protect dashboard and analytics routes
-  if (isProtectedPath(pathname)) {
-    const token = await getValidToken(request);
-    if (!token) {
-      return redirectToSignin(request);
-    }
-  }
-
-  return NextResponse.next();
+  return token ? NextResponse.next() : NextResponse.redirect(new URL('/auth/signin', request.url));
 }
 
 export const config = {
-  matcher: [
-    /*
-     * Match all request paths except for the ones starting with:
-     * - api/auth (NextAuth.js routes)
-     * - _next/static (static files)
-     * - _next/image (image optimization files)
-     * - favicon.ico (favicon file)
-     */
-    '/((?!api/auth|_next/static|_next/image|favicon.ico).*)',
-  ],
+  matcher: ['/', '/dashboard/:path*', '/analytics/:path*'],
 };
